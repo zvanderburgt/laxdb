@@ -1,6 +1,6 @@
 # LAXDB
 
-**The lacrosse player database.** 21,812 players, one profile each.
+**The lacrosse player database.** 26,234 players, one profile each.
 
 **[laxdb.netlify.app](https://laxdb.netlify.app)**
 
@@ -76,8 +76,8 @@ horizontal overflow at 360 and 390px.
 
 ## One person, one profile
 
-Merging careers is the hard part, and it is deliberately conservative. 2,032 players appear on more than
-one team and 1,540 in more than one competition, so the same person routinely shows up in feeds that
+Merging careers is the hard part, and it is deliberately conservative. 3,823 players appear on more than
+one team and 2,360 in more than one competition, so the same person routinely shows up in feeds that
 share no id. Names collide too often to be evidence — there are two "Aidan Smith"s at two MCLA schools in
 the same season — so identity is decided in order:
 
@@ -93,21 +93,21 @@ the seasons indexed. The full policy and the duplicate repairs it forced are in 
 
 ## The data
 
-**21,812 players · 473 teams · 19 competitions · 37,607 player-seasons · seasons 2020–2026.** All of it
+**26,234 players · 475 teams · 19 competitions · 53,465 player-seasons · seasons 2020–2026.** All of it
 scraped from public sources; the importer caches every response, so a rebuild costs seconds.
 
 | Competition | Level | Teams | Players | Seasons |
 | --- | --- | ---: | ---: | --- |
-| NCAA Division I | college, field | 72 | 7,142 | 2022–2026 |
-| MCLA | college club, field | 172 | 8,301 | 2025–2026 |
-| Premier Lacrosse League | professional, field | 9 | 420 | 2021–2026 |
-| NLL + 15 Canadian box leagues | pro → Junior C, box | 220 | 5,949 | 2020–2026 |
+| NCAA Division I | college, field | 72 | 7,179 | 2022–2026 |
+| MCLA | college club, field | 172 | 8,290 | 2025–2026 |
+| Premier Lacrosse League | professional, field | 9 | 453 | 2021–2026 |
+| NLL + 15 Canadian box leagues | pro → Junior C, box | 222 | 10,823 | 2020–2026 |
 
 The box pyramid runs all the way down: NLL, Major Series Lacrosse, WLA, OSL, WCSLA, RMLL Senior B,
 BCJALL, OJLL, RMLL Junior A, OJBLL, PNWJLL, TOJLL, WCJLL, RMLL Junior B Tier I and Tier II, and Ontario
 Junior C — the level where most Canadian players actually start.
 
-Around the dataset: **3,046 players carry a game log** (28,845 games), **1,146 D1 finals and 101 PLL
+Around the dataset: **3,043 players carry a game log** (28,819 games), **1,146 D1 finals and 101 PLL
 games** in the scores feed, 126 championship seasons, and 409 All-Americans across four years.
 
 | Source | What it gives |
@@ -122,8 +122,8 @@ games** in the scores feed, 126 championship seasons, and 409 All-Americans acro
 | GameSheet | box-league bios, photos, club logos and handedness |
 | Wikipedia | champions, titles by program, Tewaaraton, `shoots` handedness, birth dates |
 
-**Assets:** 6,127 player headshots (every PLL player, most current D1 rosters, and the box clubs whose
-league pages carry photos) and 344 team marks, all square-cropped and normalised to webp.
+**Assets:** 7,025 player headshots (every PLL player, most current D1 rosters, and the box clubs whose
+league pages carry photos) and 347 team marks, all square-cropped and normalised to webp.
 
 ### What it does not have
 
@@ -159,11 +159,13 @@ reasoning behind what was borrowed from where is `docs/design-notes.md`.
 
 ## How it is built
 
-A static, hash-routed Vite + React + TypeScript single-page app. `public/data.json` (18 MB, ~1 MB
-brotli) is fetched once at boot behind skeleton loaders; game logs ship separately in `games.json` and
-load the first time a log is opened, so the rest of the site is not paying for them. Every rate
-(PTS/G, SH%, SV%, GAA, FO%) is computed at render time from stored raw counts, so a total can never
-disagree with the table beside it.
+A hash-routed Vite + React + TypeScript single-page app on Netlify, with every page reading a Supabase
+Postgres project through Netlify Functions and caching at the edge — no dataset ships to the browser.
+`public/data.json` (23 MB, ~1.9 MB gzipped) is the importer's source of truth rather than the site's: the
+fetchers write it, `scripts/load-supabase.mjs` publishes it, and `npm run build` strips the data files out of
+`dist/` so a deploy cannot serve them by accident. Game logs live in `games.json` and load when a log is
+opened. Every rate (PTS/G, SH%, SV%, GAA, FO%) is computed at render time from stored raw counts, so a total
+can never disagree with the table beside it.
 
 The data side is Python. Importers read each provider, cache the raw HTML, and write one normalised
 document; separate passes top up logos, headshots, history, polls, scores, handedness and box positions.
