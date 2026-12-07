@@ -1,6 +1,6 @@
 # LAXDB
 
-**The lacrosse player database.** 26,234 players, one profile each.
+**The lacrosse player database.** 25,000+ players, one profile each.
 
 **[laxdb.netlify.app](https://laxdb.netlify.app)**
 
@@ -76,8 +76,8 @@ horizontal overflow at 360 and 390px.
 
 ## One person, one profile
 
-Merging careers is the hard part, and it is deliberately conservative. 3,823 players appear on more than
-one team and 2,360 in more than one competition, so the same person routinely shows up in feeds that
+Merging careers is the hard part, and it is deliberately conservative. Over 3,500 players appear on more
+than one team and over 2,300 in more than one competition, so the same person routinely shows up in feeds that
 share no id. Names collide too often to be evidence — there are two "Aidan Smith"s at two MCLA schools in
 the same season — so identity is decided in order:
 
@@ -93,28 +93,30 @@ the seasons indexed. The full policy and the duplicate repairs it forced are in 
 
 ## The data
 
-**26,234 players · 475 teams · 19 competitions · 53,465 player-seasons · seasons 2020–2026.** All of it
-scraped from public sources; the importer caches every response, so a rebuild costs seconds.
+**25,000+ players · 400+ teams · 19 competitions · 50,000+ player-seasons · seasons 2020–2026.** All of it
+scraped from public sources; the importer caches every response, so a rebuild costs seconds. Every count
+below is rounded down to a coarse step, so it stays true as the feeds refresh instead of aging into a lie;
+the exact figures are on the site.
 
 | Competition | Level | Teams | Players | Seasons |
 | --- | --- | ---: | ---: | --- |
-| NCAA Division I | college, field | 72 | 7,179 | 2022–2026 |
-| MCLA | college club, field | 172 | 8,290 | 2025–2026 |
-| Premier Lacrosse League | professional, field | 9 | 453 | 2021–2026 |
-| NLL + 15 Canadian box leagues | pro → Junior C, box | 222 | 10,823 | 2020–2026 |
+| NCAA Division I | college, field | 70+ | 7,000+ | 2020–2026 |
+| MCLA | college club, field | 160+ | 8,000+ | 2023–2026 |
+| Premier Lacrosse League | professional, field | 9 | 400+ | 2020–2026 |
+| NLL + 15 Canadian box leagues | pro → Junior C, box | 190+ | 11,000+ | 2020–2026 |
 
 The box pyramid runs all the way down: NLL, Major Series Lacrosse, WLA, OSL, WCSLA, RMLL Senior B,
 BCJALL, OJLL, RMLL Junior A, OJBLL, PNWJLL, TOJLL, WCJLL, RMLL Junior B Tier I and Tier II, and Ontario
 Junior C — the level where most Canadian players actually start.
 
-Around the dataset: **3,043 players carry a game log** (28,819 games), **1,146 D1 finals and 101 PLL
-games** in the scores feed, 126 championship seasons, and 409 All-Americans across four years.
+Around the dataset: **3,000+ players carry a game log** (28,000+ games), **1,100+ D1 finals and 100+ PLL
+games** in the scores feed, 126 championship seasons, and 400+ All-Americans across four years.
 
 | Source | What it gives |
 | --- | --- |
 | School athletics sites (Sidearm), 72 D1 programs | cumulative season stats, rosters, coaches, headshots |
 | NCAA.com individual statistics | the goalie table the school pages omit |
-| mcla.us | 172 club teams, per-team skater and goalie tables, conference standings |
+| mcla.us | 160+ club teams, per-team skater and goalie tables, conference standings |
 | stats.netfrontsports.com | the Canadian box pyramid, season by season, plus career aggregates |
 | stats.premierlacrosseleague.com | PLL players, per-season lines, headshots, standings |
 | ESPN scoreboard + the PLL games API | D1 and PLL finals, which feed standings and Elo |
@@ -122,8 +124,8 @@ games** in the scores feed, 126 championship seasons, and 409 All-Americans acro
 | GameSheet | box-league bios, photos, club logos and handedness |
 | Wikipedia | champions, titles by program, Tewaaraton, `shoots` handedness, birth dates |
 
-**Assets:** 7,025 player headshots (every PLL player, most current D1 rosters, and the box clubs whose
-league pages carry photos) and 347 team marks, all square-cropped and normalised to webp.
+**Assets:** 7,000+ player headshots (every PLL player, most current D1 rosters, and the box clubs whose
+league pages carry photos) and 360+ team marks, all square-cropped and normalised to webp.
 
 ### What it does not have
 
@@ -131,8 +133,9 @@ Stated plainly, because the site states it plainly too:
 
 - **NCAA D2, D3, prep and international lacrosse are not covered.** Those tiers are represented by MCLA
   and the Canadian box pyramid, not by D2/D3 field programs. `docs/deferred-sources.md` explains why.
-- **Bios are uneven.** 12,718 profiles have no photo, birth date, height or weight — mostly MCLA, whose
-  source publishes nothing beyond name, position and class, and the smaller box leagues. Coverage is
+- **Bios are uneven.** 20,000+ profiles carry no photo, and most of those no birth date, height or weight
+  either — mostly MCLA, whose source publishes nothing beyond name, position and class, and the smaller
+  box leagues. Coverage is
   trended in `docs/coverage-history.json` and planned in `docs/data-gaps.md`.
 - **No official standings for box leagues.** NetFront publishes none, so box league pages show rosters
   and leaderboards rather than a table nobody maintains.
@@ -140,7 +143,7 @@ Stated plainly, because the site states it plainly too:
   under the stat strip.
 - **Box feeds publish rates, not minutes or saves**, so GAA and SV% are the printed values rather than
   recomputed ones.
-- **Handedness exists for 771 players** — Wikipedia infoboxes and league roster pages — so it shows on
+- **Handedness exists for 750+ players** — Wikipedia infoboxes and league roster pages — so it shows on
   the profile and the compare view, not as a filter.
 - **Some players are still two profiles.** When no source publishes a shared identifier, a merge would
   be a guess, and a guess is worse than a gap.
