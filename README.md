@@ -93,21 +93,23 @@ the seasons indexed. The full policy and the duplicate repairs it forced are in 
 
 ## The data
 
-**25,000+ players · 400+ teams · 19 competitions · 50,000+ player-seasons · seasons 2020–2026.** All of it
+**49,000+ players · 600 teams · 24 competitions · 130,000+ player-seasons · seasons 2012–2026.** All of it
 scraped from public sources; the importer caches every response, so a rebuild costs seconds. Every count
 below is rounded down to a coarse step, so it stays true as the feeds refresh instead of aging into a lie;
 the exact figures are on the site.
 
 | Competition | Level | Teams | Players | Seasons |
 | --- | --- | ---: | ---: | --- |
-| NCAA Division I | college, field | 70+ | 7,000+ | 2020–2026 |
-| MCLA | college club, field | 160+ | 8,000+ | 2023–2026 |
-| Premier Lacrosse League | professional, field | 9 | 400+ | 2020–2026 |
-| NLL + 15 Canadian box leagues | pro → Junior C, box | 190+ | 11,000+ | 2020–2026 |
+| NCAA Division I | college, field | 75+ | 12,000+ | 2012–2026 |
+| NCAA Division II | college, field | 60+ | 10,000+ | 2012–2026 |
+| MCLA | college club, field | 160+ | 8,000+ | 2025–2026 |
+| Premier Lacrosse League | professional, field | 9 | 400+ | 2021–2026 |
+| NLL + 16 Canadian box leagues | pro → Junior C, box | 200+ | 17,000+ | 2012–2026 |
 
-The box pyramid runs all the way down: NLL, Major Series Lacrosse, WLA, OSL, WCSLA, RMLL Senior B,
-BCJALL, OJLL, RMLL Junior A, OJBLL, PNWJLL, TOJLL, WCJLL, RMLL Junior B Tier I and Tier II, and Ontario
-Junior C — the level where most Canadian players actually start.
+The box pyramid runs all the way down: NLL, the Arena Lacrosse League, Major Series Lacrosse, WLA, OSL,
+WCSLA, RMLL Senior B and Senior C, BCJALL, BC Junior B Tier 1, OJLL, RMLL Junior A, OJBLL, PNWJLL, TOJLL,
+WCJLL, RMLL Junior B Tier I, Tier II and Tier III, and Ontario Junior C — the level where most Canadian
+players actually start.
 
 Around the dataset: **3,000+ players carry a game log** (28,000+ games), **1,100+ D1 finals and 100+ PLL
 games** in the scores feed, 126 championship seasons, and 400+ All-Americans across four years.
@@ -117,7 +119,7 @@ games** in the scores feed, 126 championship seasons, and 400+ All-Americans acr
 | School athletics sites (Sidearm), 72 D1 programs | cumulative season stats, rosters, coaches, headshots |
 | NCAA.com individual statistics | the goalie table the school pages omit |
 | mcla.us | 160+ club teams, per-team skater and goalie tables, conference standings |
-| stats.netfrontsports.com | the Canadian box pyramid, season by season, plus career aggregates |
+| netfrontsports.com/lacrosse | the whole box pyramid **and** NCAA D-I/D-II men 2012–2026, every club-season, with a stable player id per row |
 | stats.premierlacrosseleague.com | PLL players, per-season lines, headshots, standings |
 | ESPN scoreboard + the PLL games API | D1 and PLL finals, which feed standings and Elo |
 | ncaa.com, usila.org | committee top 10, full RPI, coaches poll |
@@ -131,11 +133,11 @@ league pages carry photos) and 360+ team marks, all square-cropped and normalise
 
 Stated plainly, because the site states it plainly too:
 
-- **NCAA D2, D3, prep and international lacrosse are not covered.** Those tiers are represented by MCLA
-  and the Canadian box pyramid, not by D2/D3 field programs. `docs/deferred-sources.md` explains why.
-- **Bios are uneven.** 20,000+ profiles carry no photo, and most of those no birth date, height or weight
-  either — mostly MCLA, whose source publishes nothing beyond name, position and class, and the smaller
-  box leagues. Coverage is
+- **NCAA D3, prep and international lacrosse are not covered.** Division I and II are; D3 is represented
+  only by MCLA club programmes. `docs/deferred-sources.md` explains why.
+- **Photos are uneven.** 43,000+ profiles carry no headshot — the netfront database publishes none, which
+  is most of NCAA D-II and the deeper box history. Bios are not: 23,000+ profiles have a height and 22,000+
+  a high school, because the same source carries them for college players. Coverage is
   trended in `docs/coverage-history.json` and planned in `docs/data-gaps.md`.
 - **No official standings for box leagues.** NetFront publishes none, so box league pages show rosters
   and leaderboards rather than a table nobody maintains.

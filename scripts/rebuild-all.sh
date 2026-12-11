@@ -14,6 +14,19 @@ cd "$(dirname "$0")/.."
 echo "── import"
 python3 scripts/fetch-real-data.py "$@"
 
+echo "── netfront database (new competitions, 2012-2026 history, player ids)"
+# The export is a cache: club-seasons already in the JSONL are skipped, so a
+# refresh only happens when it is missing or the caller asked for one.
+if [[ ! -s .scratch/netfront-db.jsonl || " $* " == *" --refresh "* ]]; then
+  python3 scripts/fetch-netfront-db.py
+fi
+if [[ ! -s .scratch/netfront-bio.jsonl || " $* " == *" --refresh "* ]]; then
+  python3 scripts/fetch-netfront-bio.py
+fi
+# merges into data.json: must run before the bio/position passes so their
+# enrichment sees the players it creates
+python3 scripts/import-netfront-db.py --apply
+
 echo "── logos (school marks, SVG rasterised in Chromium)"
 python3 scripts/fetch-logos.py
 

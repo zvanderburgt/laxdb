@@ -57,6 +57,30 @@ unique. `name alone` is never used.
 **Assets.** Headshots are square-cropped at 224x224 webp q84 (30% vertical bias),
 club logos 120x120 webp q86 — the same contract as the Sidearm/PLL pipeline.
 
+## NetFront database (netfrontsports.com/lacrosse)
+
+The old box-stats host was rebuilt into a full player database, and it is now the
+single largest source: **7,059 club-seasons, 232,613 player-season rows, 65,628
+people, 2012–2026, in 28 competitions** — the whole Canadian box pyramid *plus*
+NCAA D-I and D-II men, which no other source gives us at this depth.
+
+```bash
+python3 scripts/fetch-netfront-db.py         # whole site from its own sitemaps (~9 min, resumable)
+python3 scripts/fetch-netfront-bio.py        # player profiles: position, hometown, high school, height
+python3 scripts/import-netfront-db.py --apply  # merge into data.json (dry run without --apply)
+```
+
+- Every roster row links `/lacrosse/player/<slug>-<id>/`, so the site hands us a
+  stable player id: one person across junior, college and pro is one row cluster,
+  which is the identity spine `same_person()` never had.
+- Player profiles publish **position (86%), height (91%), hometown (94%), high
+  school (92%) for NCAA**, and almost nothing for box rows. `Date of birth`,
+  `Hand` and `Weight` are empty on every page sampled (0/204; 0/24,563 for dob and
+  hand) — this source does **not** close the handedness gap, and publishes no photos.
+- Not ingested: the women's competitions (out of scope by request) and the Mann Cup
+  and Minto Cup, which the same clubs already carry under a league of their own —
+  attaching them needs a tournament model, not another league row.
+
 ## Run order
 
 ```bash

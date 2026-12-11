@@ -358,6 +358,13 @@ try {
   throw err;
 }
 
+/* A truncate + insert leaves the planner with no statistics at all, and the site's views over
+ * `seasons` are exactly where that hurts: right after the first 130k-row load `select * from
+ * player_list` ran 13x slower than after ANALYZE (17 s per /data/players against 0.7 s), and a team
+ * page timed out. Analyse the tables, then the views read from them. */
+const analyze = ["players", "seasons", "teams", "leagues", "player_games", "player_adj", "snapshots"];
+for (const t of analyze) await client.query(`analyze public."${t}"`);
+
 const secs = ((Date.now() - started) / 1000).toFixed(1);
 console.log(`loaded in ${secs}s`);
 
