@@ -100,7 +100,7 @@ export const FIELDS: readonly FieldDef[] = [
   // copy that has no feed behind it at all: the first proof the layer works
   { key: "site.heroEyebrow", entity: "site", path: "heroEyebrow", type: "text", label: "Hero eyebrow", max: 60 },
   { key: "site.heroTail", entity: "site", path: "heroTail", type: "text", label: "Hero headline", max: 40 },
-  { key: "site.heroLede", entity: "site", path: "heroLede", type: "prose", label: "Hero standfirst", max: 400 },
+  { key: "site.heroLede", entity: "site", path: "heroLede", type: "prose", label: "Competition coverage", max: 400 },
   { key: "site.banner", entity: "site", path: "banner", type: "text", label: "Site banner", max: 140 },
 ] as const;
 

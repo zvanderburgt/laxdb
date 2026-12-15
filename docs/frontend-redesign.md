@@ -20,7 +20,7 @@ The strongest existing pattern is the profile’s season and career split. It an
 
 ## Implementation order
 
-**Pilot implemented on Leaders.** The [pilot CSS](../src/scorebook.css) also scopes the new masthead to this route. Chromium checks with local data and simulated API responses showed 12 full default rows at 1440×900 and three at 390×844. Check the deployed API and collect reader feedback before promoting these styles across the site.
+**Pilot implemented on Leaders.** The [shared CSS](../src/scorebook.css) now applies the new masthead across the site. The [homepage](../src/pages/Home.tsx) uses a search-first layout, a manually controlled player spotlight and a board covering each player’s latest season. Chromium checks with local data and simulated API responses showed 12 full default rows at 1440×900 and three at 390×844. Check the deployed API and collect reader feedback before promoting these styles across the site.
 
 1. **Pilot on Leaders.** Capture current light and dark baselines. Add theme roles in [styles.css](../src/styles.css) and trial the table, heading and filters together. Preserve URL restoration, qualifying minimums, Term definitions and BlockList. Compare row counts and ask a reader to find a qualifying points leader and explain the scope.
 2. **Promote the shared patterns.** Apply the successful pilot to [ui.tsx](../src/components/ui.tsx), including its radius helpers, then Chrome and the directories. Check the command palette, compare tray, mobile menu and CMS editor before changing global defaults.

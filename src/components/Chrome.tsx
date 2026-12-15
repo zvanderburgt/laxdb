@@ -31,7 +31,6 @@ const NAV = [
 
 export function Nav() {
   const route = useRoute();
-  const scorebook = route.path.split("/")[1] === "leaders";
   const { theme, toggle } = useTheme();
   const roster = useRoster();
   const [open, setOpen] = useState(false);
@@ -99,23 +98,10 @@ export function Nav() {
 
   return (
     <>
-      <header className={`nav ${scorebook ? "scorebook-nav" : ""} ${scrolled ? "is-scrolled" : ""}`}>
+      <header className={`nav scorebook-nav ${scrolled ? "is-scrolled" : ""}`}>
         <div className="nav-inner">
           <Link to="/" className="wordmark" aria-label="LAXDB home">
-            {scorebook ? (
-              <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
-                <circle cx="16" cy="16" r="14" />
-                <path d="M2 18h28M10 18V9h12v9" />
-              </svg>
-            ) : (
-              <span className="mark">
-                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" strokeWidth="2" />
-                  <path d="M6.6 6.2c3.1 2.4 7.7 9.2 10.8 11.6M17.4 6.2C14.3 8.6 9.7 15.4 6.6 17.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                </svg>
-              </span>
-            )}
-            LAXDB
+            <img src="/laxdb.svg" width="122" height="35" alt="LAXDB" />
           </Link>
           <nav className="nav-links" aria-label="Main">
             {NAV.map((n) => (
@@ -385,7 +371,7 @@ export function Footer() {
     <footer className="footer">
       <div className="footer-inner">
         <div className="footer-brand">
-          <span className="wordmark small">LAXDB</span>
+          <Link to="/" className="wordmark small"><img src="/laxdb-icon.svg" width="28" height="28" alt="" />LAXDB</Link>
           <p>The lacrosse player database. Built for scouts, coaches and fans.</p>
         </div>
         <div className="footer-cols">

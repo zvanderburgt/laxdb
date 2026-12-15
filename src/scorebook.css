@@ -1,4 +1,4 @@
-/* Leaders pilot. Keep theme overrides inside the page and its masthead. */
+/* Shared masthead and theme for Scorebook pages. */
 .scorebook, .scorebook-nav {
   --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
   --nav-bg: #092137;
@@ -39,8 +39,8 @@ main:has(.scorebook) {
   -webkit-backdrop-filter: none;
 }
 .scorebook-nav .nav-inner { height: 56px; gap: 16px; }
-.scorebook-nav .wordmark { font: 800 26px/1 var(--display); color: white; }
-.scorebook-nav .wordmark svg { color: var(--ball); }
+.scorebook-nav .wordmark { flex: none; }
+@media (max-width: 380px) { .scorebook-nav .wordmark img { width: 108px; } }
 .scorebook-nav .nav-link {
   display: flex;
   align-items: center;
@@ -61,7 +61,7 @@ main:has(.scorebook) {
 .scorebook-nav button:hover { background: var(--hover); }
 .scorebook-nav .nav-count { background: var(--ball); color: var(--nav-bg); }
 
-.scorebook { padding-top: 24px; }
+.page.scorebook { padding-top: 24px; }
 .scorebook :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .scorebook :is(a, button, select, abbr) { scroll-margin-top: 110px; }
 .leaders-title, .leaders-summary {
@@ -73,7 +73,7 @@ main:has(.scorebook) {
 }
 .leaders-title { align-items: center; margin-bottom: 16px; }
 .leaders-title h1 { font: 800 48px/50px var(--display); letter-spacing: -.01em; }
-.scorebook button {
+.page.scorebook button {
   min-height: 44px;
   padding: 0;
   border: 0;
@@ -83,7 +83,7 @@ main:has(.scorebook) {
   font-weight: 600;
   cursor: pointer;
 }
-.scorebook button:hover, .scorebook a:hover, .scorebook a:focus-visible {
+.page.scorebook button:hover, .page.scorebook a:hover, .page.scorebook a:focus-visible {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -165,7 +165,7 @@ main:has(.scorebook) {
   .leaders-table :is(th, td) { padding-inline: 6px; }
 }
 @media (max-width: 760px) {
-  .scorebook { padding: 16px 16px 48px; }
+  .page.scorebook { padding: 16px 16px 48px; }
   .leaders-title { margin-bottom: 12px; }
   .leaders-title h1 { font-size: 36px; line-height: 40px; }
   .leaders-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

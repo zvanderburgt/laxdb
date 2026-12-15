@@ -154,7 +154,7 @@ Stated plainly, because the site states it plainly too:
 
 For new pages use the [Scorebook style guide](docs/scorebook.md). See the [player specimen](docs/scorebook.html) and [frontend review and rollout plan](docs/frontend-redesign.md).
 
-The [Leaders page](src/pages/Leaders.tsx) is the first implementation. Its [Scorebook CSS](src/scorebook.css) scopes the new look to the board and its navigation.
+The [homepage](src/pages/Home.tsx) and [Leaders page](src/pages/Leaders.tsx) share the [Scorebook theme](src/scorebook.css). All pages use the [LAXDB wordmark](public/laxdb.svg) in the navy masthead.
 
 ### Existing styles on other pages
 

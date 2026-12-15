@@ -207,16 +207,6 @@ main { animation: pageIn var(--dur-2) var(--ease-out); }
   letter-spacing: 0.02em;
 }
 .wordmark.small { font-size: 14px; }
-.mark {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 10px;
-  color: #fff;
-  background: var(--accent-fill);
-}
-
 .nav-links { display: flex; gap: 4px; margin-left: 6px; }
 .nav-link {
   padding: 6px 11px;
@@ -383,83 +373,6 @@ kbd {
 .section-head h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
 .head-controls { display: flex; gap: 8px; flex-wrap: wrap; }
 
-/* ---------------------------------- hero --------------------------------- */
-
-.hero {
-  position: relative;
-  padding: 44px 24px 0;
-  overflow: hidden;
-}
-.hero-inner {
-  max-width: var(--maxw);
-  margin: 0 auto;
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-  gap: 48px;
-  align-items: center;
-}
-.hero-copy { max-width: 620px; }
-
-.hero h1 {
-  font-size: clamp(38px, 4.9vw, 66px);
-  line-height: 1.02;
-  letter-spacing: -0.042em;
-  font-weight: 650;
-  max-width: 18ch;
-  text-wrap: balance;
-}
-/* the accent word is varsity blue, not a three-hue gradient: the One Varsity Rule
-   (and the accent the rest of the page uses) beats a decorative ramp */
-.shine { color: inherit; }
-.hero-sub {
-  margin-top: 24px;
-  max-width: 58ch;
-  font-size: clamp(16px, 1.6vw, 18px);
-  line-height: 1.5;
-  color: var(--text-2);
-  letter-spacing: -0.011em;
-  text-wrap: pretty;
-}
-
-.hero-search {
-  margin-top: 24px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 560px;
-  height: 54px;
-  padding: 0 8px 0 14px;
-  background: var(--card);
-  border: 1px solid var(--hairline-strong);
-  border-radius: 14px;
-  box-shadow: var(--shadow-md);
-  color: var(--text-3);
-  transition: box-shadow 0.25s var(--ease), border-color 0.25s;
-}
-.hero-search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-md);
-}
-.hero-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 15px;
-  color: var(--text);
-}
-.hero-search input::placeholder { color: var(--text-3); }
-
-.chips {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 16px;
-}
 .chip {
   font-size: 13px;
   font-weight: 600;
@@ -471,121 +384,6 @@ kbd {
   transition: color 0.2s, border-color 0.2s, transform 0.2s;
 }
 .chip:hover { color: var(--text); border-color: var(--hairline-strong); transform: translateY(-1px); }
-
-/* ------------------------------ hero visual ------------------------------- */
-
-.hero-visual { position: relative; padding: 0 0 24px; }
-.hv-card {
-  position: relative;
-  z-index: 2;
-  background: var(--card);
-  border: 1px solid var(--hairline);
-  border-radius: 26px;
-  padding: 16px;
-  box-shadow: var(--shadow-lg);
-}
-.hv-top { display: flex; align-items: center; gap: 12px; }
-.hv-id { flex: 1; min-width: 0; }
-.hv-name { font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
-.hv-team { font-size: 12px; color: var(--text-3); }
-.hv-tags { display: flex; gap: 6px; margin: 16px 0 4px; flex-wrap: wrap; }
-.hv-stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-  padding: 16px 0 4px;
-  margin-top: 8px;
-  border-top: 1px solid var(--hairline);
-}
-.hv-stats > div { display: flex; flex-direction: column; }
-.hv-num { font-size: 22px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
-.hv-lbl { font-size: 10px; letter-spacing: 0.09em; color: var(--text-3); font-weight: 600; }
-.hv-foot {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--text-3);
-  padding-top: 8px;
-  border-top: 1px solid var(--hairline);
-  margin-top: 4px;
-}
-.hv-mini {
-  position: relative;
-  z-index: 3;
-  width: 100%;
-  margin: 20px 0 0;
-  background: var(--card);
-  border: 1px solid var(--hairline);
-  border-radius: 14px;
-  padding: 12px 16px;
-  box-shadow: var(--shadow-md);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-}
-.hv-mini-head {
-  display: flex;
-  justify-content: space-between;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-3);
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-.hv-mini-row { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 4px 0; }
-.hv-mini-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.hero-strip {
-  max-width: var(--maxw);
-  margin: 44px auto 0;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 1px;
-  background: var(--hairline);
-  border-top: 1px solid var(--hairline);
-  border-bottom: 1px solid var(--hairline);
-}
-.hero-stat {
-  background: var(--bg);
-  padding: 20px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.hero-stat-value { font-size: 28px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-.hero-stat-label { font-size: 12px; color: var(--text-3); letter-spacing: 0.01em; }
-.hero-coverage {
-  max-width: var(--maxw);
-  margin: 8px auto 0;
-  font-size: 11px;
-  color: var(--text-3);
-  padding: 0 2px;
-}
-
-/* the one authored entrance on the site: the hero copy arrives in reading order.
-   `both` is deliberate here and only here — every element is above the fold and
-   starts at load, so nothing waits on a scroll; nothing below the fold animates
-   opacity at all. */
-.reveal { animation: rise var(--dur-4) var(--ease-out) both; }
-.hero h1.reveal { animation-delay: 40ms; }
-.hero-sub.reveal { animation-delay: 100ms; }
-.hero-search.reveal { animation-delay: 160ms; }
-.chips.reveal { animation-delay: 220ms; }
-@keyframes rise {
-  from { opacity: 0; transform: translateY(14px); }
-  to { opacity: 1; transform: none; }
-}
-
-/* the hero card assembles under the copy. Transform only: if the browser throttles
-   these, the worst case is parts sitting 8px low, never an invisible card. */
-.hero-visual .hv-top   { animation: hvSettle var(--dur-3) var(--ease-out) 260ms both; }
-.hero-visual .hv-tags  { animation: hvSettle var(--dur-3) var(--ease-out) 320ms both; }
-.hero-visual .hv-stats { animation: hvSettle var(--dur-3) var(--ease-out) 380ms both; }
-.hero-visual .spark-wrap { animation: hvSettle var(--dur-3) var(--ease-out) 440ms both; }
-@keyframes hvSettle {
-  from { transform: translateY(8px); }
-  to { transform: none; }
-}
 
 /* ------------------------------ leaderboards ------------------------------ */
 
@@ -608,61 +406,9 @@ kbd {
 .standings-card .table-scroll { max-height: 420px; overflow-y: auto; }
 .standings-card .team-link { max-width: 100%; }
 .standings-card .team-link span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.leader-row {
-  display: grid;
-  grid-template-columns: 26px 38px minmax(0, 1fr) auto auto 74px;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--hairline);
-  transition: background 0.18s;
-}
-.leader-row:hover { background: var(--hover); }
-.leader-rank { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .leader-id { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .leader-name { font-weight: 600; font-size: 14px; letter-spacing: -0.012em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .leader-meta { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.leader-val { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
-.leader-gp { font-size: 11px; color: var(--text-3); }
-.leader-bar { height: 5px; border-radius: 6px; background: var(--card-2); overflow: hidden; }
-/* a bar is a number you can see: it grows to that number when it appears, and a
-   re-sort regrows it. Transform only, so a throttled animation still shows a bar. */
-.leader-bar > span { display: block; height: 100%; border-radius: 6px; }
-
-.leader-more {
-  display: block;
-  padding: 16px 20px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent);
-  background: var(--card);
-}
-.leader-more:hover { background: var(--hover); }
-
-.leader-side h3 { font-size: 18px; margin: 2px 0 4px; }
-.mini-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 20px 0; }
-.mini-stats > div {
-  background: var(--bg-soft);
-  border-radius: var(--r-md);
-  padding: 12px 16px;
-  display: flex;
-  flex-direction: column;
-}
-.mini-stats .num { font-size: 22px; font-weight: 600; letter-spacing: -0.03em; }
-.mini-stats span:last-child { font-size: 11px; color: var(--text-3); }
-
-.side-list { margin-bottom: 16px; }
-.side-list-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-3); margin-bottom: 8px; }
-.side-item {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--hairline);
-  font-size: 13px;
-}
-.side-item:hover { color: var(--text); }
-
 /* --------------------------------- player card ---------------------------- */
 
 .cards-row {
@@ -1133,34 +879,6 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
 }
 .league-top .num { margin-left: auto; }
 
-/* ----------------------------- feature band ------------------------------ */
-
-.feature-band {
-  display: grid;
-  grid-template-columns: 1.15fr 1fr;
-  gap: 32px;
-  align-items: center;
-  padding: 44px;
-  border-radius: var(--r-xl);
-  background: var(--card);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--shadow-sm);
-}
-.feature-copy h2 { font-size: 22px; font-weight: 650; letter-spacing: -0.02em; max-width: 22ch; }
-.feature-copy p { margin-top: 16px; color: var(--text-2); line-height: 1.6; max-width: 46ch; }
-.feature-actions { display: flex; gap: 8px; margin-top: 24px; flex-wrap: wrap; }
-.feature-visual { display: flex; flex-direction: column; gap: 6px; }
-.feature-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--card);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-}
-.feature-name { font-size: 13px; font-weight: 600; flex: 1; }
-
 /* -------------------------------- profile -------------------------------- */
 
 .profile-hero { border-bottom: 1px solid var(--hairline); padding: 24px 0 0; }
@@ -1457,7 +1175,6 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
 .cmp-val .num { font-size: 16px; letter-spacing: -0.02em; }
 .cmp-bar { height: 5px; border-radius: 6px; background: var(--card-2); width: 100%; overflow: hidden; }
 .cmp-bar > span { display: block; height: 100%; border-radius: 6px; background: var(--accent); }
-.leader-bar > span,
 .cmp-bar > span,
 .grade-fill {
   transform-origin: left center;
@@ -1831,18 +1548,12 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   .profile-body { grid-template-columns: 1fr; }
   .rail { position: static; }
   .leader-grid { grid-template-columns: 1fr; }
-  .feature-band { grid-template-columns: 1fr; padding: 32px; }
-  .hero-inner { grid-template-columns: 1fr; gap: 34px; }
-  .hero-copy { max-width: none; }
-  .hero-visual { max-width: 440px; }
 }
 
 @media (max-width: 760px) {
   .nav-links { display: none; }
   .searchbtn-text, .searchbtn kbd { display: none; }
   .searchbtn { padding: 0 8px; }
-  .hero { padding-top: 48px; }
-  .hero-strip { grid-template-columns: repeat(2, 1fr); }
   .profile-stats { grid-template-columns: 1fr; gap: 20px; }
   .stat-group-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 16px; }
   .stat-group.career { border-left: 0; border-top: 1px solid var(--hairline); padding-left: 0; padding-top: 16px; }
@@ -1852,8 +1563,6 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   .profile-actions .btn { flex: 1; }
   .hero-avatar { width: 84px !important; height: 84px !important; font-size: 28px !important; }
   .page { padding-top: 32px; }
-  .leader-row { grid-template-columns: 22px 34px minmax(0, 1fr) auto; }
-  .leader-gp, .leader-bar { display: none; }
   .facts { grid-template-columns: 1fr; }
   .grades { grid-template-columns: 1fr; }
   .two-col { grid-template-columns: 1fr; }
@@ -1966,42 +1675,7 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
 .history-scroll { max-height: 520px; overflow-y: auto; }
 
 /* ------------------------------ small phones ------------------------------ */
-/* At 390px the home hero ran 1,394px: the featured-player card and the 2x2
-   stat strip pushed the first real card ~1.7 screens down. Compress both. */
 @media (max-width: 640px) {
-  .hero { padding: 24px 14px 0; }
-  .hero-inner { gap: 24px; }
-  .hero-sub { font-size: 13px; line-height: 1.45; max-width: none; }
-
-  /* grid children default to min-width:auto — without this the nowrap chip row
-     stretches the whole column to 502px and everything clips at the right edge */
-  .hero-inner > * { min-width: 0; }
-  .chips { max-width: 100%; }
-
-  /* chips: one scrollable row instead of three wrapped ones */
-  .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-
-  /* featured card: identity + the three headline numbers, no decoration */
-  .hero-visual { max-width: none; padding-bottom: 0; }
-  .hero-visual > svg, .hv-card > svg { display: none; }
-  .hv-mini { display: none; }
-  .hv-card { padding: 16px 16px; border-radius: 20px; }
-  .hv-tags { margin-top: 2px; }
-  .hv-foot { display: none; }
-  .hv-stats { padding: 8px 0 0; }
-
-  /* stats: four across, smaller, so one row replaces the 2x2 block */
-  .hero-strip {
-    grid-template-columns: repeat(4, 1fr);
-    margin-top: 16px;
-    border-radius: 14px;
-  }
-  .hero-stat { padding: 12px 6px; }
-  .hero-stat-value { font-size: 15px; }
-  .hero-stat-label { font-size: 10px; letter-spacing: 0.02em; }
-
-  .hero-coverage { font-size: 11px; line-height: 1.5; margin-top: 8px; }
-
   /* page chrome */
   .mini-table { font-size: 12px; }
   .mini-table th, .mini-table td { padding: 8px 4px; }
@@ -2038,7 +1712,6 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
 
   .page { padding: 24px 16px 44px; }
   .page-head { margin-bottom: 16px; }
-  .feature-band { padding: 24px 20px; }
 }
 
 /* ------------------------------- history page ----------------------------- */
@@ -2312,12 +1985,6 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
   .nav-inner { padding: 0 16px; }
 }
 
-/* the four hero stats should span the card, not huddle at the left */
-.hv-stats { grid-template-columns: repeat(4, auto); justify-content: space-between; }
-.hv-stats > div:last-child { text-align: right; }
-.hv-mini-row { gap: 8px; }
-.hv-mini-team { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
-
 /* one spacing scale: 4 / 6 / 8 / 12 / 16 / 20 / 24 / 32 / 44.
    Desktop cards use a 20px inset, phones drop to the 16px page gutter. */
 @media (max-width: 640px) {
@@ -2325,14 +1992,6 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
   .card-toolbar { padding: 16px; }
   .aa-list, .moves-list--wide, .highs-list, .honour-list, .scores-list { padding: 6px 16px 16px; }
 }
-
-/* the chart butted straight against the stats row; give it air on the scale */
-.hv-card .sparkline, .hv-card > svg { margin-top: 12px; }
-.hero-visual { margin-top: 24px; }
-
-.hv-card .spark-wrap { margin-top: 12px; }
-/* 46px between the chip row and the card was the hero copy's own bottom pad plus this */
-.hero-visual { margin-top: 10px; }
 
 /* the chip row is a grid now, so each chip fills its cell: centre the label and
    keep a long one from spilling out of the pill */
@@ -2345,18 +2004,6 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-@media (max-width: 899px) {
-  .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-/* the search field is capped at 560px, so the chip grid has to use the same
-   measure or it runs past the field's right edge */
-.chips { max-width: 560px; }
-
-/* at tablet widths the two hero columns must be able to shrink; their min-content
-   (the search field and the chip grid) was forcing the page 36px wider */
-.hero-inner > * { min-width: 0; }
-
 /* the nav collapses at 1160, not 900: ten links plus the search field need 1150px
    ~990px of content, so 1001–1040 overflowed the viewport by up to 21px once the
    link row came back. The hamburger carries every route below the breakpoint. */
@@ -2419,86 +2066,6 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
   }
 }
 
-/* ---------------------------- hero spotlight ---------------------------- */
-/* the hero card cycles through the leading scorer of each competition; the card
-   remounts on change so this runs once per slide. It is a real carousel now:
-   arrows, clickable dots, arrow keys and a horizontal drag all move it, and the
-   autoplay clock restarts after a manual move. */
-.hv-rotate { position: relative; touch-action: pan-y; cursor: grab; }
-.hv-rotate.is-dragging { cursor: grabbing; user-select: none; }
-.hv-rotate img { -webkit-user-drag: none; user-select: none; }
-/* no fill-mode: if the browser throttles the animation the card must still
-   be visible, never stuck at the 0-opacity start of the keyframe */
-.hv-rotate > .hv-card { animation: hvIn 0.45s var(--ease); min-height: 382px; }
-.hv-rotate.dir-prev > .hv-card { animation-name: hvInBack; }
-@keyframes hvIn {
-  from { opacity: 0; transform: translateX(18px) scale(0.995); }
-  to   { opacity: 1; transform: none; }
-}
-@keyframes hvInBack {
-  from { opacity: 0; transform: translateX(-18px) scale(0.995); }
-  to   { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hv-rotate > .hv-card { animation: none; }
-}
-
-.hv-nav { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 6px; }
-.hv-arrow {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--hairline);
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--text-3);
-  cursor: pointer;
-  transition: color 0.2s, border-color 0.2s, background 0.2s, transform 0.15s;
-}
-.hv-arrow:hover { color: var(--text); background: var(--bg-soft); border-color: var(--hairline-strong); }
-.hv-arrow:active { transform: scale(0.94); }
-
-.hv-dots { display: flex; align-items: center; }
-/* the drawn dot stays 5px; the button around it is the touch target */
-.hv-dot {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-.hv-dot::before {
-  content: "";
-  display: block;
-  width: 5px;
-  height: 5px;
-  border-radius: 6px;
-  background: var(--hairline-strong);
-  opacity: 0.9;
-  transition: background 0.3s, width 0.3s, opacity 0.3s;
-}
-.hv-dot:hover::before { background: var(--text-3); opacity: 1; }
-.hv-dot.on::before { width: 14px; background: var(--text); opacity: 1; }
-
-@media (max-width: 640px) {
-  /* the compact card is identity plus the three headline numbers. The older rule
-     hid `.hv-card > svg`, but the chart sits in a `.spark-wrap`, so it kept
-     rendering and the card ran 380px against a 382px min-height. Hiding it and
-     dropping the min-height takes the card to 169px on every slide (no jitter)
-     and the home hero from 1,073px to 861px at 390. */
-  .hv-card .spark-wrap { display: none; }
-  .hv-rotate > .hv-card { min-height: 0; }
-  /* thumb-sized controls; the drawn dot and arrow glyph stay small */
-  .hv-nav { margin-top: 8px; gap: 8px; }
-  .hv-arrow { width: 34px; height: 34px; }
-  .hv-dot { width: 24px; height: 24px; }
-}
-
 /* -------------------------- inline entity links -------------------------- */
 /* names inside tables, lists and prose that used to be dead text */
 .cell-link {
@@ -2510,7 +2077,6 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
 .cell-link:hover { color: var(--accent); border-bottom-color: currentColor; }
 a.vs-team { text-decoration: none; color: inherit; }
 a.vs-team:hover { color: var(--accent); }
-.hv-mini-name a, .hv-mini-team a { display: inline-block; max-width: 100%; }
 
 /* ------------------------------ team roster ------------------------------ */
 /* Eight columns cannot fit a phone, so the roster is a grid list that reflows to
@@ -3112,12 +2678,6 @@ a.vs-team:hover { color: var(--accent); }
    a visible pressed/hover state. */
 @media (prefers-reduced-motion: reduce) {
   main,
-  .reveal,
-  .hero-visual .hv-top,
-  .hero-visual .hv-tags,
-  .hero-visual .hv-stats,
-  .hero-visual .spark-wrap,
-  .hv-rotate > .hv-card,
   .tray,
   .palette {
     animation: none !important;
@@ -3129,7 +2689,6 @@ a.vs-team:hover { color: var(--accent); }
   .btn,
   .nav-link,
   .data-table tbody tr,
-  .hero-search,
   .sort-caret {
     transition-duration: 60ms !important;
     transform: none !important;
@@ -3143,7 +2702,6 @@ a.vs-team:hover { color: var(--accent); }
 
   /* the motion layer added for lists, tabs and bars */
   .panel-in,
-  .leader-bar > span,
   .cmp-bar > span,
   .grade-fill {
     animation: none !important;

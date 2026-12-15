@@ -15,9 +15,8 @@ export interface SiteCopy {
 
 export const SITE_DEFAULTS: SiteCopy = {
   heroEyebrow: "The lacrosse player database",
-  heroTail: "One profile.",
-  heroLede:
-    "Field and box, from NCAA Division I, the MCLA and the PLL down through 16 Canadian box leagues — Junior A, Junior B, Junior C, Senior and the NLL. Career histories, position-aware metrics, side-by-side comparison.",
+  heroTail: "Find a player.",
+  heroLede: "Explore college, pro and box lacrosse records by competition.",
   banner: "",
 };
 

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 -4 58 58">
+  <rect x="-5" y="-4" width="58" height="58" rx="11" fill="#092137"/>
+  <g fill="#ffd43b">
+    <path id="stick" d="M2 10Q7 3 15 2q7 5 8 16l24 25-5 5-24-25Q7 21 2 10zm6 0q3 5 10 8-1-7-4-11z" fill-rule="evenodd"/>
+    <use href="#stick" transform="translate(48 0) scale(-1 1)"/>
+    <circle cx="24" cy="6" r="3.5"/>
+  </g>
+</svg>

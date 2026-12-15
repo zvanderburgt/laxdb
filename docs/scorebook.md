@@ -13,7 +13,7 @@ Think of the printed lineup sheet at a lacrosse game. The masthead identifies th
 
 | Page | First screen | Then |
 | --- | --- | --- |
-| Home | LAXDB masthead, “Find a player”, labeled search, short coverage line | Current competition leaders with season and metric, then featured players and coverage detail |
+| Home | LAXDB masthead, “Find a player”, labeled search, short coverage line | Selected competition and metric, with a note that players’ latest seasons can differ, then featured players and coverage detail |
 | Directory or leaders | Subject, competition and season selectors, active metric, minimums, first rows | More results, definitions and related boards |
 | Player or team | Portrait or crest, name, team, competition, position where applicable, one main action | Labeled season line, indexed career span, tabs, season table and chart |
 | Scores or game | Date and competition, aligned team names, score and explicit status | Period totals, box score, source. Never show a future game as 0–0 |
@@ -21,9 +21,9 @@ Think of the printed lineup sheet at a lacrosse game. The masthead identifies th
 
 ## Signature
 
-- Use a solid midnight masthead, 56px high, in both themes. Draw a yellow crease with a goal mouth and goal line beside the white **LAXDB** wordmark. See the specimen’s inline SVG. Keep the mark at 32px with 8px clear space. Hide it from assistive technology beside the name.
+- Use a solid midnight masthead, 56px high, in both themes. Use the [LAXDB wordmark](../public/laxdb.svg) at 122px wide. Crossed gold lacrosse sticks form the X. Leave 8px clear space. Use the [standalone mark](../public/laxdb-icon.svg) for the favicon or beside a text label.
 - Underline the current navigation item with a 3px yellow rule and set `aria-current="page"`. Use a short yellow rule on midnight for a section marker. Keep yellow off white paper.
-- Let school and club identity come from real crests, portraits and series labels. Use a neutral initials block when a photo is absent. Keep the same footprint. No invented jerseys, stock athletes, gradients or watermarks under text.
+- Let school and club identity come from real crests, portraits and series labels. Use a neutral initials block when a photo is absent. Keep the same footprint. The [homepage illustration](../public/lacrosse-print.webp) is decorative. Keep it separate from real player records and leave a clear background behind text.
 - Use a 2px ink rule above each major table and 1px separators between rows. Reserve shadows for floating menus, dialogs and the compare tray. Let sections share an edge instead of nesting panels.
 
 ## Colour reference

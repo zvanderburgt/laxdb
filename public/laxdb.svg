@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 185 50" role="img" aria-label="LAXDB">
+  <g transform="translate(10 0) skewX(-10)" fill="#fff8e9" fill-rule="evenodd">
+    <path d="M1 7h12v27h10v10H1z"/>
+    <path d="M26 44 35 7h17l8 37H48l-1-6h-9l-1 6zm13.5-14h6L43 15z"/>
+    <path transform="translate(11 0)" d="M104 7h22l8 7v23l-8 7h-22zm12 9v19h4l2-2V18l-2-2z"/>
+    <path transform="translate(11 0)" d="M137 7h23l6 6v9l-4 3 5 4v9l-6 6h-24zm12 8v7h5l1-1v-5l-1-1zm0 14v7h5l1-1v-5l-1-1z"/>
+  </g>
+  <g transform="translate(66 0)" fill="#ffd43b">
+    <path id="stick" d="M2 10Q7 3 15 2q7 5 8 16l24 25-5 5-24-25Q7 21 2 10zm6 0q3 5 10 8-1-7-4-11z" fill-rule="evenodd"/>
+    <use href="#stick" transform="translate(48 0) scale(-1 1)"/>
+    <circle cx="24" cy="6" r="3.5"/>
+  </g>
+</svg>
