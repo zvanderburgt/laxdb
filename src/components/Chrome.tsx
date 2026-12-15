@@ -31,7 +31,6 @@ const NAV = [
 
 export function Nav() {
   const route = useRoute();
-  const { theme, toggle } = useTheme();
   const roster = useRoster();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -126,20 +125,6 @@ export function Nav() {
               </svg>
               <span className="searchbtn-text">Search</span>
               <kbd>⌘K</kbd>
-            </button>
-            <button className="iconbtn" onClick={toggle} aria-label="Toggle appearance">
-              {theme === "dark" ? (
-                <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-                  <circle cx="10" cy="10" r="4" fill="currentColor" />
-                  <g stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-                    <path d="M10 1.6v2M10 16.4v2M1.6 10h2M16.4 10h2M3.9 3.9l1.4 1.4M14.7 14.7l1.4 1.4M16.1 3.9l-1.4 1.4M5.3 14.7l-1.4 1.4" />
-                  </g>
-                </svg>
-              ) : (
-                <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-                  <path d="M16.5 12.4A7.2 7.2 0 016.6 3.5a7.5 7.5 0 109.9 8.9z" fill="currentColor" />
-                </svg>
-              )}
             </button>
             <button
               ref={menuBtn}
@@ -367,6 +352,8 @@ export function CompareTray() {
 /* ---------------------------------- footer --------------------------------- */
 
 export function Footer() {
+  const { theme, toggle } = useTheme();
+  const nextTheme = theme === "dark" ? "light" : "dark";
   return (
     <footer className="footer">
       <div className="footer-inner">
@@ -409,7 +396,28 @@ export function Footer() {
         <span>
           © 2026 LAXDB. Data compiled from public NCAA and PLL sources; not affiliated with either.
         </span>
-        <span>Field and box lacrosse · 2021–2026 · every figure from a published source</span>
+        <div className="footer-meta">
+          <span>Field and box lacrosse · 2021–2026 · every figure from a published source</span>
+          <button
+            className="footer-theme"
+            onClick={toggle}
+            aria-label={`Switch to ${nextTheme} mode`}
+          >
+            {theme === "dark" ? (
+              <svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
+                <circle cx="10" cy="10" r="4" fill="currentColor" />
+                <g stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                  <path d="M10 1.6v2M10 16.4v2M1.6 10h2M16.4 10h2M3.9 3.9l1.4 1.4M14.7 14.7l1.4 1.4M16.1 3.9l-1.4 1.4M5.3 14.7l-1.4 1.4" />
+                </g>
+              </svg>
+            ) : (
+              <svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
+                <path d="M16.5 12.4A7.2 7.2 0 016.6 3.5a7.5 7.5 0 109.9 8.9z" fill="currentColor" />
+              </svg>
+            )}
+            {nextTheme === "dark" ? "Dark mode" : "Light mode"}
+          </button>
+        </div>
       </div>
     </footer>
   );

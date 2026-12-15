@@ -1498,6 +1498,23 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   font-size: 11px;
   color: var(--text-3);
 }
+.footer-meta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.footer-theme {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s;
+}
+.footer-theme:hover { color: var(--text); border-color: var(--hairline-strong); }
+.footer-theme:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
 
 /* ------------------------------- responsive ------------------------------ */
 
@@ -2145,7 +2162,7 @@ a.vs-team:hover { color: var(--accent); }
 /* ------------------------------ mobile menu ------------------------------ */
 /* Below 1160px the desktop link row is hidden and only search was left in the
    header, so the nine routes were unreachable without the command palette.
-   The trigger sits beside the theme toggle; the sheet drops below the bar and
+   The trigger sits at the right end of the bar; the sheet drops below it and
    closes on route change, Escape or a tap on the scrim. */
 
 .menubtn { display: none; }

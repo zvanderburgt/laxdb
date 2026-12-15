@@ -411,7 +411,8 @@ lower-value columns are hidden rather than crushed.
 A 54px sticky bar in frosted Cool Paper — 20px blur with 180% saturation — that only reveals its
 bottom hairline after the page scrolls. Links are 13.5px/500 graphite, with a tinted capsule and 600
 weight for the active route. The wordmark is 16px/650 with a 26px flat varsity-blue mark. Below 900px the link
-row is hidden and the search control collapses to an icon; the theme toggle stays.
+row is hidden and the search control collapses to an icon. The light/dark switch lives as a small
+option in the footer.
 
 ### Position Badge
 
