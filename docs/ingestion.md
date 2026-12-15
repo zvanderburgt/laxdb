@@ -70,3 +70,23 @@ To restore both files, pass its path to `python3 scripts/merge-now.py --restore 
 Use `--directory` to select a destination other than `public`. This restores
 local player and game files only. It does not roll back a deployment or a
 database load.
+
+## Automatic production refresh
+
+The [Refresh Supabase workflow](../.github/workflows/refresh-supabase.yml) runs
+when a push to `main` changes the player, game or auxiliary snapshot files.
+Netlify publishes the application independently. Check both services after
+a release. A successful Netlify deploy alone does not confirm a database load.
+
+Store the production PostgreSQL session pooler URI in the GitHub Actions
+repository secret `SUPABASE_DB_URL`. The job exposes it only to the loader.
+Use **Actions → Refresh Supabase → Run workflow** on `main` to retry after
+a failure or a credential change. Each run checks out the latest main branch.
+
+The loader keeps the old rows readable until the replacement is verified.
+An older dataset date, a loss of more than 10% of players, seasons or game
+rows, or a concurrent refresh stops the load. Row counts, scoring totals,
+player references and career pools are checked or built before commit.
+After a failure inspect the job log, correct the input and retry. For a
+deliberate reduction above the limit, review and adjust the guard in the
+loader before publishing. Schema migrations remain a separate operation.

@@ -3,12 +3,11 @@
  * (docs/supabase-migration.md D2). The importer keeps writing data.json exactly as before; this
  * script is the only thing that knows about Postgres.
  *
- *   node scripts/load-supabase.mjs            full refresh (truncate + insert, one transaction)
+ *   node scripts/load-supabase.mjs            full refresh (one transaction)
  *   node scripts/load-supabase.mjs --dry-run  map and count rows, touch nothing
  *
- * The refresh is a truncate, not an upsert: data.json is rebuilt wholesale by the importer, and
- * editorial work lives in `overrides`, never in these tables. A half-applied refresh is impossible
- * because the truncate and every insert share one transaction.
+ * Replace the read model in one transaction. DELETE lets the site keep reading the previous
+ * version during the load. The editorial tables remain separate.
  *
  * Column names are the dataset's own keys, so this file holds the column list once and maps
  * nothing. Values are coerced per column type — a "" in an integer column is the one thing that
@@ -268,7 +267,10 @@ const identities = Object.fromEntries(data.players.filter(p => p.sourceIdentitie
 if (Object.keys(identities).length) auxSnapshots.push({ key: "player-identities", body: identities });
 for (const [key, file] of AUX) {
   const filePath = process.env.LAXDB_AUX_DIR ? `${process.env.LAXDB_AUX_DIR}/${file.split("/").pop()}` : file;
-  if (!existsSync(filePath)) continue;
+  if (!existsSync(filePath)) {
+    if (!dryRun) die(`missing snapshot input: ${filePath}`);
+    continue;
+  }
   auxSnapshots.push({ key, body: JSON.parse(readFileSync(filePath, "utf8")) });
 }
 console.log(`auxiliary snapshots: ${auxSnapshots.map((a) => a.key).join(", ") || "none"}`);
@@ -279,6 +281,8 @@ const expected = {
   players: players.length,
   seasons: seasons.length,
   snapshots: snapshots.length + auxSnapshots.length,
+  player_games: gameRows.length,
+  player_adj: adjRows.length,
 };
 console.log(
   `mapped ${expected.players} players · ${expected.seasons} season rows · ${expected.teams} teams · ` +
@@ -297,16 +301,14 @@ if (dryRun) {
   process.exit(0);
 }
 
-let env;
-try {
-  env = readEnv(ENV_PATH);
-} catch (err) {
-  die(`cannot read ${ENV_PATH} (SUPABASE_URL, SUPABASE_DB_URL, SUPABASE_SECRET_KEY)`, err);
+const dbUrl = process.env.SUPABASE_DB_URL || (existsSync(ENV_PATH) && readEnv(ENV_PATH).SUPABASE_DB_URL);
+if (!dbUrl) die("Set SUPABASE_DB_URL in the environment or the local Supabase file");
+if (!existsSync(gamesPath) || !gameRows.length || !players.length || !seasons.length) {
+  die("refusing an empty dataset or missing game logs");
 }
-if (!env.SUPABASE_DB_URL) die(`SUPABASE_DB_URL is missing from ${ENV_PATH}`);
 
 const client = new Client({
-  connectionString: env.SUPABASE_DB_URL,
+  connectionString: dbUrl,
   ssl: { rejectUnauthorized: false },
   connectionTimeoutMillis: 20000,
   application_name: "laxdb-loader",
@@ -336,9 +338,31 @@ async function insert(table, rows) {
 
 try {
   await client.query("begin");
-  await client.query(
-    'truncate public.player_games, public.player_adj, public.seasons, public.players, public.teams, public.leagues, public.snapshots',
+  await client.query("set local lock_timeout = '15s'");
+  const { rows: [lock] } = await client.query(
+    "select pg_try_advisory_xact_lock(hashtext('laxdb-refresh')) as acquired",
   );
+  if (!lock.acquired) throw new Error("Another refresh is running");
+  const { rows: [current] } = await client.query(`
+    select (select count(*) from public.players) as players,
+           (select count(*) from public.seasons) as seasons,
+           (select count(*) from public.player_games) as games,
+           (select body->>'generated' from public.snapshots where key = 'meta') as generated`);
+  if (!data.meta.generated || data.meta.generated < (current.generated ?? "")) {
+    throw new Error("Refusing a missing or older dataset date");
+  }
+  if (players.length < current.players * 0.9 || seasons.length < current.seasons * 0.9 ||
+      gameRows.length < current.games * 0.9) {
+    throw new Error("Refresh would remove more than 10% of players, seasons or games");
+  }
+  await client.query(`
+    delete from public.player_games;
+    delete from public.player_adj;
+    delete from public.seasons;
+    delete from public.players;
+    delete from public.teams;
+    delete from public.leagues;
+    delete from public.snapshots;`);
   await insert("leagues", leagues);
   await insert("teams", teams);
   await insert("players", players);
@@ -356,91 +380,97 @@ try {
       [snap.key, JSON.stringify(snap.body)],
     );
   }
+  await verifyAndBuildPools();
   await client.query("commit");
 } catch (err) {
   await client.query("rollback");
-  throw err;
+  await client.end();
+  die("refresh rolled back", err);
 }
 
-/* A truncate + insert leaves the planner with no statistics at all, and the site's views over
- * `seasons` are exactly where that hurts: right after the first 130k-row load `select * from
- * player_list` ran 13x slower than after ANALYZE (17 s per /data/players against 0.7 s), and a team
- * page timed out. Analyse the tables, then the views read from them. */
-const analyze = ["players", "seasons", "teams", "leagues", "player_games", "player_adj", "snapshots"];
-for (const t of analyze) await client.query(`analyze public."${t}"`);
+async function verifyAndBuildPools() {
+  // Refresh planner statistics before querying the career view.
+  const analyze = ["players", "seasons", "teams", "leagues", "player_games", "player_adj", "snapshots"];
+  for (const t of analyze) await client.query(`analyze public."${t}"`);
 
-const secs = ((Date.now() - started) / 1000).toFixed(1);
-console.log(`loaded in ${secs}s`);
+  const secs = ((Date.now() - started) / 1000).toFixed(1);
+  console.log(`loaded in ${secs}s`);
 
-/* -------------------------------- verify ---------------------------------- */
-/* Exact counts, plus two independent sums: counts alone would pass a load that dropped values. */
+  /* -------------------------------- verify ---------------------------------- */
+  /* Exact counts, plus two independent sums: counts alone would pass a load that dropped values. */
 
-const counts = await client.query(`
-  select 'players' t, count(*)::int n from public.players
-  union all select 'seasons', count(*)::int from public.seasons
-  union all select 'teams', count(*)::int from public.teams
-  union all select 'leagues', count(*)::int from public.leagues
-  union all select 'snapshots', count(*)::int from public.snapshots`);
+  const counts = await client.query(`
+    select 'players' t, count(*)::int n from public.players
+    union all select 'seasons', count(*)::int from public.seasons
+    union all select 'teams', count(*)::int from public.teams
+    union all select 'leagues', count(*)::int from public.leagues
+    union all select 'player_games', count(*)::int from public.player_games
+    union all select 'player_adj', count(*)::int from public.player_adj
+    union all select 'snapshots', count(*)::int from public.snapshots`);
 
-let ok = true;
-for (const { t, n } of counts.rows) {
-  const want = expected[t];
-  const pass = n === want;
-  ok &&= pass;
-  console.log(`  ${pass ? "ok  " : "FAIL"} ${t.padEnd(10)} ${n}${pass ? "" : ` (expected ${want})`}`);
-}
+  let ok = true;
+  for (const { t, n } of counts.rows) {
+    const want = expected[t];
+    const pass = n === want;
+    ok &&= pass;
+    console.log(`  ${pass ? "ok  " : "FAIL"} ${t.padEnd(10)} ${n}${pass ? "" : ` (expected ${want})`}`);
+  }
 
-const [{ pts }] = (
-  await client.query('select coalesce(sum("pts"), 0)::bigint as pts from public.seasons')
-).rows;
-const ptsPass = Number(pts) === datasetPts;
-ok &&= ptsPass;
-console.log(`  ${ptsPass ? "ok  " : "FAIL"} points     ${pts}${ptsPass ? "" : ` (expected ${datasetPts})`}`);
+  const [{ pts }] = (
+    await client.query('select coalesce(sum("pts"), 0)::bigint as pts from public.seasons')
+  ).rows;
+  const ptsPass = Number(pts) === datasetPts;
+  ok &&= ptsPass;
+  console.log(`  ${ptsPass ? "ok  " : "FAIL"} points     ${pts}${ptsPass ? "" : ` (expected ${datasetPts})`}`);
 
-const [{ seasons_without_player }] = (
+  const [{ seasons_without_player }] = (
+    await client.query(
+      'select count(*)::int as seasons_without_player from public.seasons s left join public.players p on p."id" = s."playerId" where p."id" is null',
+    )
+  ).rows;
+  const orphanPass = seasons_without_player === 0;
+  ok &&= orphanPass;
+  console.log(`  ${orphanPass ? "ok  " : "FAIL"} orphans    ${seasons_without_player}`);
+
+  if (!ok) throw new Error("Row counts, point totals or player references failed verification");
+
+  /* ------------------------- materialised pools ----------------------------- */
+  /* The player route used to rebuild the similarity pool per request: 17k rows, 17 paginated reads at
+   * 1000 rows each, ~6 s on a cold function. The same rows, grouped once here, are one snapshot read.
+   * Nothing about the maths moves — the pool is the same `player_career` output the request used. */
+
+  const GROUP_OF = { G: "G", D: "D", LSM: "D", M: "M", SSDM: "M", FO: "FO", A: "A", F: "A", T: "M", R: "M" };
+  const POOL_FIELDS = [
+    "slug", "id", "name", "position", "heightIn", "teamId", "leagueId", "photo",
+    "gp", "g", "a", "sh", "gb", "ct", "to", "foW", "foA", "sv", "ga", "w",
+  ];
+
+  const { rows: career } = await client.query("select * from public.player_career");
+  const pools = new Map();
+  for (const r of career) {
+    if ((r.gp ?? 0) < 5) continue; // the same floor `similarTo` applies
+    const g = GROUP_OF[r.position] ?? "M";
+    const list = pools.get(g) ?? [];
+    list.push(Object.fromEntries(POOL_FIELDS.map((f) => [f, r[f]])));
+    pools.set(g, list);
+  }
+
   await client.query(
-    'select count(*)::int as seasons_without_player from public.seasons s left join public.players p on p."id" = s."playerId" where p."id" is null',
-  )
-).rows;
-const orphanPass = seasons_without_player === 0;
-ok &&= orphanPass;
-console.log(`  ${orphanPass ? "ok  " : "FAIL"} orphans    ${seasons_without_player}`);
-
-/* ------------------------- materialised pools ----------------------------- */
-/* The player route used to rebuild the similarity pool per request: 17k rows, 17 paginated reads at
- * 1000 rows each, ~6 s on a cold function. The same rows, grouped once here, are one snapshot read.
- * Nothing about the maths moves — the pool is the same `player_career` output the request used. */
-
-const GROUP_OF = { G: "G", D: "D", LSM: "D", M: "M", SSDM: "M", FO: "FO", A: "A", F: "A", T: "M", R: "M" };
-const POOL_FIELDS = [
-  "slug", "id", "name", "position", "heightIn", "teamId", "leagueId", "photo",
-  "gp", "g", "a", "sh", "gb", "ct", "to", "foW", "foA", "sv", "ga", "w",
-];
-
-const { rows: career } = await client.query("select * from public.player_career");
-const pools = new Map();
-for (const r of career) {
-  if ((r.gp ?? 0) < 5) continue; // the same floor `similarTo` applies
-  const g = GROUP_OF[r.position] ?? "M";
-  const list = pools.get(g) ?? [];
-  list.push(Object.fromEntries(POOL_FIELDS.map((f) => [f, r[f]])));
-  pools.set(g, list);
-}
-
-await client.query(
-  `delete from public.snapshots where "key" like 'pool:career:%'`,
-);
-for (const [g, list] of pools) {
-  await client.query(
-    `insert into public.snapshots ("key", "body") values ($1, $2::jsonb)`,
-    [`pool:career:${g}`, JSON.stringify(list)],
+    `delete from public.snapshots where "key" like 'pool:career:%'`,
   );
+  for (const [g, list] of pools) {
+    await client.query(
+      `insert into public.snapshots ("key", "body") values ($1, $2::jsonb)`,
+      [`pool:career:${g}`, JSON.stringify(list)],
+    );
+  }
+  console.log(
+    `pools: ${[...pools].map(([g, l]) => `${g}=${l.length}`).join(" ")} (${(
+      [...pools.values()].reduce((n, l) => n + l.length, 0) / 1000
+    ).toFixed(0)}k rows)`,
+  );
+
 }
-console.log(
-  `pools: ${[...pools].map(([g, l]) => `${g}=${l.length}`).join(" ")} (${(
-    [...pools.values()].reduce((n, l) => n + l.length, 0) / 1000
-  ).toFixed(0)}k rows)`,
-);
 
 const [{ size }] = (
   await client.query('select pg_size_pretty(pg_database_size(current_database())) as size')
@@ -448,8 +478,4 @@ const [{ size }] = (
 console.log(`database size ${size}`);
 
 await client.end();
-if (!ok) {
-  console.error("VERIFY FAILED");
-  process.exit(1);
-}
 console.log("round trip: OK");

@@ -140,6 +140,16 @@ create table if not exists public.snapshots (
   "updated_at" timestamptz not null default now()
 );
 
+-- The spotlight ranks a player on his *best* season inside a competition, not on his latest one, and
+-- only where he actually played (12 games in that league).
+create or replace view public.player_peak as
+select s."playerSlug", s."leagueId",
+       max(coalesce(s."pts", coalesce(s."g", 0) + coalesce(s."a", 0)))::int as "peakPts",
+       (array_agg(s."season" order by coalesce(s."pts", coalesce(s."g", 0) + coalesce(s."a", 0)) desc))[1] as "peakSeason",
+       sum(coalesce(s."gp", 0))::int as "gp"
+from public.seasons s
+group by 1, 2;
+
 -- Career totals per player, so the similarity pool is one row per player instead of 53k season
 -- rows. The loader never writes this; Postgres maintains it.
 create or replace view public.player_career as
@@ -470,16 +480,6 @@ select p."teamId",
        p."ord" as "seq"
 from public.players p
 where p."leagueId" = 'ncaa-d1';
-
--- The spotlight ranks a player on his *best* season inside a competition, not on his latest one, and
--- only where he actually played (12 games in that league).
-create or replace view public.player_peak as
-select s."playerSlug", s."leagueId",
-       max(coalesce(s."pts", coalesce(s."g", 0) + coalesce(s."a", 0)))::int as "peakPts",
-       (array_agg(s."season" order by coalesce(s."pts", coalesce(s."g", 0) + coalesce(s."a", 0)) desc))[1] as "peakSeason",
-       sum(coalesce(s."gp", 0))::int as "gp"
-from public.seasons s
-group by 1, 2;
 
 -- The home page's "players to know" strip: the six attackers with the biggest careers across field
 -- and pro field, in that order.

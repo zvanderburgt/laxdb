@@ -1,0 +1,52 @@
+name: Refresh Supabase
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - public/data.json
+      - public/games.json
+      - public/scores.json
+      - public/history-results.json
+      - public/rankings.json
+      - public/rankings-history.json
+      - public/franchises.json
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Validate the dataset without connecting to production
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-supabase-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # A queued run or manual retry should always publish the latest main dataset.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+      - name: Check player identities, season lines and game logs
+        run: python3 scripts/check-data.py
+      - name: Preview row counts without production credentials
+        if: inputs.dry_run
+        run: node scripts/load-supabase.mjs --dry-run
+      - name: Refresh and verify production in one transaction
+        if: ${{ !inputs.dry_run }}
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: node scripts/load-supabase.mjs
