@@ -212,8 +212,12 @@ whose `/data/*` is scripted, drives headless Chrome, and asserts each route stil
 screen — a skeleton while the query is in flight, a card with a retry when it fails — instead of a
 dead page. Run it after any change to `src/main.tsx`, `src/lib/data.ts` or a route's fetching.
 
-The build is fully static — drop `dist/` on any host. It is deployed to Netlify from `main`; a manual
-deploy is `python3 scripts/deploy-netlify.py`, which warms the edge cache when it finishes.
+Netlify needs both `dist/` and the six server functions in `netlify/functions-build/`.
+[netlify.toml](netlify.toml) runs `npm run cms:build && npm run build` to generate both from a
+clean checkout. To deploy on push, link the existing Netlify project to `zvanderburgt/laxdb`,
+set the production branch to `main`, and enable builds and auto publishing. The separate
+`scripts/rebuild-all.sh` job publishes through `scripts/deploy-netlify.py` directly. A successful
+data refresh alone does not verify the Git integration.
 
 Rebuilding the dataset:
 

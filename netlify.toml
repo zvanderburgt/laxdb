@@ -1,5 +1,6 @@
 [build]
-  command = "npm run build"
+  # The functions directory is generated and absent from a fresh Git checkout.
+  command = "npm run cms:build && npm run build"
   publish = "dist"
 
 [build.environment]
