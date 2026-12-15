@@ -1,6 +1,6 @@
 # LAXDB
 
-**The lacrosse player database.** 25,000+ players, one profile each.
+**The lacrosse player database.** 49,000+ players, one profile each.
 
 **[laxdb.netlify.app](https://laxdb.netlify.app)**
 
@@ -18,12 +18,12 @@ columns his league actually publishes, a game log where box scores exist, and th
 around him. Everything from real, published feeds. No invented names, no synthetic stat lines, and when a
 source doesn't publish something the site hides the field or labels the gap instead of guessing.
 
-It borrows that product shape — bio card, career table, game log, comparables — and none of the look:
-quiet, Apple-inspired, data first rather than table-dense.
+The Scorebook design pairs a navy masthead with team crests, player banners and compact stat tables.
+It follows your system appearance by default. Choose Light or Dark in the footer to override it.
 
 ## What you can look up
 
-**A player** — `#/player/joey-spallina`
+**A player** — `/player/joey-spallina`
 Bio card with vitals, draft/class, handedness where a source publishes it; career totals; season by
 season across every team and league he has appeared for; position-aware stat columns (field skaters get
 SH%, GB, TO, CT, FO%; goalies get MIN, GA, GAA, SV, SV%; box players get PIM, because that is what box
@@ -32,42 +32,42 @@ highs, splits by month and result, and opponent-adjusted scoring; teammates rank
 comparable players via a 1–99 similarity score z-scored inside his position group; and a peer rank
 ("2nd of 37 attackmen in points per game"). CSV export and a 1200×630 share card sit on every profile.
 
-![A player profile](docs/screenshots/player.png)
+![Joey Spallina’s profile and season stats](docs/screenshots/player.png)
 
-**A team** — `#/teams`, `#/team/:slug`
+**A team** — `/teams`, `/team/:slug`
 Roster and stat leaders, record and conference standing, Elo rating with strength of schedule, recent
 seasons rebuilt from last year's results, returning production (the share of last season's points from
 players who are back, with departures named), coaching staff, season stat summary, and the high schools
 that feed the program.
 
-**A competition** — `#/leagues`, `#/league/:id`
+**A competition** — `/leagues`, `/league/:id`
 Standings (derived from results for D1, published for MCLA and the PLL), a conference breakdown ordered
 by Elo, three D1 polls with movement arrows, sortable leaderboards, goalie leaders, and the league's
 teams.
 
-**The record book** — `#/history`
+**The record book** — `/history`
 126 seasons of national champions, titles by program, every Tewaaraton winner, NCAA record-book boards,
 and USILA All-America teams 2023–2026 — parsed out of Wikipedia and the association's own PDFs, with
 note rows ("No Awards Due to COVID-19") filtered rather than counted as winners.
 
 **Across the sport**
-`#/leaders` ranks every category, single season or career, with the qualification minimum printed on the
+`/leaders` ranks every category, single season or career, with the qualification minimum printed on the
 page so a two-game sample cannot top a board, plus a points index (100 = that competition's average
-player-game) that lets a Junior C scorer be compared with a Division I one. `#/origins` maps where D1
+player-game) that lets a Junior C scorer be compared with a Division I one. `/origins` maps where D1
 players come from, by headcount, share and players per 100,000 residents, with the programs each state
-feeds most. `#/scores` is the season day by day; `#/vs/:a/:b` is the head-to-head record between two
-programs and every meeting in the feed; `#/game/:date/:home/:away` reassembles one game from both sides'
+feeds most. `/scores` is the season day by day; `/vs/:a/:b` is the head-to-head record between two
+programs and every meeting in the feed; `/game/:date/:home/:away` reassembles one game from both sides'
 player logs.
 
-![The leaders board](docs/screenshots/leaders.png)
+![Stat leaders in dark mode](docs/screenshots/leaders.png)
 
-**Comparing** — `#/compare` puts up to three players side by side with row-scaled bars, and the compare
+**Comparing** — `/compare` puts up to three players side by side with row-scaled bars, and the compare
 tray persists in `localStorage` so the selection follows you between pages. **My roster** keeps players
 in the browser with no account. A ⌘K / Ctrl+K palette reaches every route, and filters, comparisons and
 tables all mirror into the URL, so every view is a shareable link.
 
 <p align="center">
-  <img src="docs/screenshots/player-mobile.png" width="320" alt="A player profile on a phone">
+  <img src="docs/screenshots/player-mobile.png" width="320" alt="Joey Spallina’s profile on a phone in dark mode">
 </p>
 
 The phone layout is a first-class target, not a squeezed desktop: tables become labelled block lists
@@ -160,7 +160,7 @@ tables. Reuse the [React components](src/components/ui.tsx) and [LAXDB wordmark]
 
 ## How it is built
 
-A hash-routed Vite + React + TypeScript single-page app on Netlify, with every page reading a Supabase
+A Vite + React + TypeScript single-page app on Netlify, with every page reading a Supabase
 Postgres project through Netlify Functions and caching at the edge — no dataset ships to the browser.
 `public/data.json` (23 MB, ~1.9 MB gzipped) is the importer's source of truth rather than the site's: the
 fetchers write it, `scripts/load-supabase.mjs` publishes it, and `npm run build` strips the data files out of
