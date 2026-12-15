@@ -1,13 +1,13 @@
 import React from "react";
 import { Link } from "../lib/app";
-import { useFlipRows, useTrackedRect } from "../lib/motion";
+import { useFlipRows } from "../lib/motion";
 import type { Player, Team } from "../lib/types";
-import { currentSeason, data, fmtDate, positionLabel } from "../lib/data";
+import { assetUrl, currentSeason, data, fmtDate, positionLabel } from "../lib/data";
 
 /* --------------------------------- avatar --------------------------------- */
 
-/** One radius scale: every computed corner snaps to it (DESIGN.md → Shapes). */
-const RADII = [6, 10, 14, 20, 26];
+/** One radius scale: every computed corner snaps to it (docs/scorebook.md). */
+const RADII = [4, 6];
 const snapRadius = (n: number) => RADII.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a));
 
 export function Avatar({
@@ -42,7 +42,7 @@ export function Avatar({
       }}
       aria-hidden="true"
     >
-      {photo ? <img src={photo} alt="" loading="lazy" /> : initials}
+      {photo ? <img src={assetUrl(photo)} alt="" loading="lazy" /> : initials}
     </span>
   );
 }
@@ -62,7 +62,7 @@ export function TeamLogo({
     return (
       <img
         className={`team-logo ${className}`}
-        src={team.logo}
+        src={assetUrl(team.logo)}
         alt=""
         width={size}
         height={size}
@@ -71,7 +71,7 @@ export function TeamLogo({
       />
     );
   }
-  return <span className={`team-dot ${className}`} style={{ background: team.colors[0] }} />;
+  return <span className={`team-dot ${className}`} style={{ background: team.colors?.[0] ?? "var(--text-3)" }} />;
 }
 
 /** Avatar that knows about team colors and headshots. */
@@ -120,24 +120,26 @@ export function Segmented<T extends string>({
   size?: "sm" | "md";
   ariaLabel?: string;
 }) {
-  // one pill follows the selection instead of the background blinking between two
-  // buttons: the control reads as one object moving, not two states swapping
-  const track = React.useRef<HTMLDivElement>(null);
-  const ink = useTrackedRect(track, '[aria-selected="true"]', [value, options.length, size]);
-
   return (
-    <div ref={track} className={`segmented seg-${size}`} role="tablist" aria-label={ariaLabel}>
-      {ink ? (
-        <span
-          className="seg-ink"
-          aria-hidden="true"
-          style={{ transform: `translate(${ink.x}px, ${ink.y}px)`, width: `${ink.width}px`, height: `${ink.height}px` }}
-        />
-      ) : null}
+    <div className={`segmented seg-${size}`} role="tablist" aria-label={ariaLabel}
+      onKeyDown={(event) => {
+        const tabs = Array.from(event.currentTarget.querySelectorAll("button"));
+        const at = tabs.indexOf(event.target as HTMLButtonElement);
+        if (at < 0) return;
+        const next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1 };
+        if (!Object.hasOwn(next, event.key)) return;
+        event.preventDefault();
+        const index = (next[event.key as keyof typeof next] + tabs.length) % tabs.length;
+        tabs[index].focus();
+        onChange(options[index].value);
+      }}
+    >
       {options.map((o) => (
         <button
           key={o.value}
           role="tab"
+          type="button"
+          tabIndex={o.value === value ? 0 : -1}
           aria-selected={o.value === value}
           className={`seg-item ${o.value === value ? "is-on" : ""}`}
           onClick={() => onChange(o.value)}
@@ -223,7 +225,7 @@ export function AppSkeleton() {
       <span className="sr-only" role="status">Loading the player database</span>
       <div className="skel-nav" aria-hidden="true">
         <div className="skel-nav-inner">
-          <Skeleton w={96} h={22} r={7} />
+          <img src="/laxdb.svg" width="122" height="35" alt="" />
           <div className="skel-nav-links">
             {Array.from({ length: 6 }).map((_, i) => (
               <Skeleton key={i} w={48 + (i % 3) * 12} h={11} />

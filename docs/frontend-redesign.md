@@ -2,6 +2,8 @@
 
 [Scorebook style guide](scorebook.md) · [Player specimen](scorebook.html)
 
+**Rollout update**  The shared Scorebook theme now covers all routes. Use the [style guide](scorebook.md) for new work. The review below records the original design and rollout proposal.
+
 Reviewed the React components, stylesheet and saved [home](screenshots/home.png), [leaders](screenshots/leaders.png), [desktop profile](screenshots/player.png) and [phone profile](screenshots/player-mobile.png) images. The images are historical. For example, the home headline now inherits its colour. This is a design review, with proposed checks for the implementation pass.
 
 ## What makes the site feel generic?

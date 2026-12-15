@@ -5,7 +5,6 @@ import { data, leagueById, loadGames, teamById, teamByName } from "../lib/data";
 import { leaderPlayer, pageSlice, type LeaderRow, type PageSlice } from "../lib/page";
 import { adjustedRate } from "../lib/adjusted";
 import { BlockList, PlayerAvatar, Provenance, Term } from "../components/ui";
-import "@fontsource/barlow-condensed/latin-800.css";
 import type { GameRow, Player } from "../lib/types";
 
 /**

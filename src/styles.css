@@ -1,46 +1,36 @@
-/* ==========================================================================
-   LAXDB — design system
-   Apple-inspired: system type, hairline structure, frosted chrome, calm color.
-   ========================================================================== */
-
+/* LAXDB Scorebook. Shared tokens for the application, overlays and editor. */
 :root {
-  --bg: #fbfbfd;
-  --bg-soft: #f5f5f7;
-  --card: #ffffff;
-  --card-2: #f5f5f7;
-  --text: #1d1d1f;
-  --text-2: #5c5c62;
-  /* pewter, darkened from #737379: the old value measured 4.33:1 on Chalk and
-     failed AA at the 9.5–12px sizes it is used for */
-  --text-3: #6b6b71;
-  --hairline: rgba(0, 0, 0, 0.08);
-  --hairline-strong: rgba(0, 0, 0, 0.14);
-  --hover: rgba(0, 0, 0, 0.03);
-  --accent: #0071e3;
-  --accent-hover: #0077ed;
-  /* the fill behind white text: dark theme's brighter accent (#0a84ff) only clears 3.65:1 with
-     white, so filled buttons keep this step in both themes */
-  --accent-fill: #0071e3;
-  --accent-fill-hover: #0077ed;
-  --accent-soft: rgba(0, 113, 227, 0.1);
-  /* text on a tinted accent surface: the fill blue only clears 3.98:1 on its own
-     10–12% tint, so small accent copy uses this darker step of the same hue */
-  --accent-ink: #0062c4;
+  --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --nav-bg: #092137;
+  --ball: #ffd43b;
+  --bg: #f4f6f5;
+  --bg-soft: #eaf0f1;
+  --card: #fff;
+  --card-2: #eef3f4;
+  --text: #102538;
+  --text-2: #485e6b;
+  --text-3: var(--text-2);
+  --hairline: #cfd9dc;
+  --hairline-strong: #788b95;
+  --hover: #ecf5f2;
+  --accent: #006451;
+  --accent-hover: #004f40;
+  --accent-fill: #006451;
+  --accent-fill-hover: #004f40;
+  --accent-soft: #ddf4eb;
+  --accent-ink: var(--accent);
   --amber-ink: #8a5200;
-  --green: #1d9a55;
-  --red: #e0322c;
-  --amber: #b26a00;
-  --nav-bg: rgba(251, 251, 253, 0.78);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px -8px rgba(0, 0, 0, 0.14);
-  --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.04), 0 18px 40px -24px rgba(0, 0, 0, 0.28);
-  --shadow-lg: 0 30px 70px -30px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.06);
-  --r-sm: 10px;
-  --r-md: 14px;
-  --r-lg: 20px;
-  --r-xl: 26px;
+  --green: #14643d;
+  --red: #ac302c;
+  --amber: #915300;
+  --shadow-sm: none;
+  --shadow-md: 0 8px 24px -10px rgb(9 33 55 / 25%);
+  --shadow-lg: 0 20px 60px -16px rgb(9 33 55 / 35%);
+  --r-sm: 4px;
+  --r-md: 4px;
+  --r-lg: 6px;
+  --r-xl: 8px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  /* one motion scale: feedback 120ms, state 200ms, layout 320ms, an authored
-     entrance 560ms. Decelerating ease for arrivals, --ease for state changes. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-1: 120ms;
   --dur-2: 200ms;
@@ -51,31 +41,24 @@
 }
 
 [data-theme="dark"] {
-  --bg: #000000;
-  --bg-soft: #0b0b0c;
-  --card: #1c1c1e;
-  --card-2: #242426;
-  --text: #f5f5f7;
-  --text-2: #b4b4ba;
-  --text-3: #9c9ca2;
-  --hairline: rgba(255, 255, 255, 0.13);
-  --hairline-strong: rgba(255, 255, 255, 0.22);
-  --hover: rgba(255, 255, 255, 0.05);
-  --accent: #0a84ff;
-  --accent-hover: #3d9bff;
-  /* filled surfaces stay on the darker step: white on #0a84ff is 3.65:1, on this it is 4.70:1 */
-  --accent-fill: #0071e3;
-  --accent-fill-hover: #006bd6;
-  --accent-soft: rgba(10, 132, 255, 0.16);
-  --accent-ink: #6fb2ff; /* on the dark theme's tint, not the light one */
+  --bg: #091522;
+  --bg-soft: #0d1e2e;
+  --card: #102437;
+  --card-2: #1c3448;
+  --text: #f3f7fa;
+  --text-2: #b4c7d4;
+  --hairline: #395064;
+  --hairline-strong: #768fa3;
+  --hover: #183446;
+  --accent: #67e4be;
+  --accent-hover: #95f4d8;
+  --accent-soft: #163d3b;
   --amber-ink: #ffc46b;
-  --green: #30d158;
-  --red: #ff453a;
+  --green: #75e8aa;
+  --red: #ff908b;
   --amber: #ffd60a;
-  --nav-bg: rgba(0, 0, 0, 0.7);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.6);
-  --shadow-md: 0 20px 50px -24px rgba(0, 0, 0, 0.9);
-  --shadow-lg: 0 40px 90px -30px rgba(0, 0, 0, 0.95);
+  --shadow-md: 0 20px 50px -24px rgb(0 0 0 / 90%);
+  --shadow-lg: 0 40px 90px -30px rgb(0 0 0 / 95%);
   color-scheme: dark;
 }
 
@@ -163,9 +146,9 @@ main { animation: pageIn var(--dur-2) var(--ease-out); }
 .dot { color: var(--text-3); padding: 0 2px; }
 
 .eyebrow {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-2);
   margin-bottom: 8px;
@@ -180,7 +163,7 @@ main { animation: pageIn var(--dur-2) var(--ease-out); }
   position: sticky;
   top: 0;
   z-index: 60;
-  background: var(--nav-bg);
+  background: var(--card);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
   border-bottom: 1px solid transparent;
@@ -210,7 +193,7 @@ main { animation: pageIn var(--dur-2) var(--ease-out); }
 .nav-links { display: flex; gap: 4px; margin-left: 6px; }
 .nav-link {
   padding: 6px 11px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   font-size: 13px;
   font-weight: 600;
   color: var(--text-2);
@@ -228,7 +211,7 @@ main { animation: pageIn var(--dur-2) var(--ease-out); }
   height: 32px;
   padding: 0 10px;
   border: 1px solid var(--hairline);
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   background: var(--card);
   color: var(--text-3);
   cursor: pointer;
@@ -255,7 +238,7 @@ kbd {
   width: 32px;
   height: 32px;
   border: 1px solid var(--hairline);
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   background: var(--card);
   color: var(--text-2);
   cursor: pointer;
@@ -272,7 +255,7 @@ kbd {
   gap: 8px;
   height: 38px;
   padding: 0 18px;
-  border-radius: 999px;
+  border-radius: var(--r-sm);
   border: 1px solid transparent;
   font-size: 14px;
   font-weight: 600;
@@ -331,7 +314,7 @@ kbd {
 .page {
   max-width: var(--maxw);
   margin: 0 auto;
-  padding: 44px 24px 88px;
+  padding: 24px 24px 64px;
 }
 /* the players table is the widest surface on the site: give it room instead of
    a horizontal scroller. Everything else keeps the 1180px column. */
@@ -357,7 +340,7 @@ kbd {
   margin-bottom: 24px;
   flex-wrap: wrap;
 }
-.page-head h1 { font-size: clamp(18px, 2vw, 22px); font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; }
+.page-head h1 { font: 800 clamp(36px, 4vw, 48px)/1.06 var(--display); letter-spacing: -.01em; }
 .page-head p { margin-top: 8px; font-size: 14px; }
 .page-actions { display: flex; gap: 8px; align-items: center; }
 
@@ -460,7 +443,6 @@ kbd {
   font-weight: 600;
   letter-spacing: 0.01em;
   flex: none;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 8px -2px rgba(0, 0, 0, 0.28);
   user-select: none;
 }
 
@@ -513,7 +495,7 @@ kbd {
   gap: 6px;
   height: 24px;
   padding: 0 10px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   background: var(--card-2);
   color: var(--text-2);
   font-size: 12px;
@@ -527,49 +509,26 @@ kbd {
 /* ------------------------------- segmented ------------------------------- */
 
 .segmented {
-  position: relative; /* the ink is positioned against the track */
   display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  background: rgba(120, 120, 128, 0.15);
-  border-radius: 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
   max-width: 100%;
+  gap: 0 10px;
+  border-bottom: 1px solid var(--hairline);
 }
-.segmented::-webkit-scrollbar { display: none; }
-/* the selected pill: one element that slides between segments, so the control
-   reads as one object moving rather than two backgrounds swapping */
-.seg-ink {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
-  border-radius: 10px;
-  background: var(--card);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
-  pointer-events: none;
-  transition: transform var(--dur-2) var(--ease-out), width var(--dur-2) var(--ease-out),
-    height var(--dur-2) var(--ease-out);
-}
-[data-theme="dark"] .seg-ink { background: #3a3a3c; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
 .seg-item {
-  position: relative;
-  z-index: 1;
+  min-height: 44px;
   border: 0;
   background: transparent;
-  padding: 6px 13px;
-  border-radius: 10px;
-  font-size: 13px;
+  padding: 6px 8px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text-2);
   cursor: pointer;
-  white-space: nowrap;
-  transition: color var(--dur-1) var(--ease);
 }
-.seg-item:hover { color: var(--text); }
-.seg-item.is-on { color: var(--text); font-weight: 600; }
-.seg-sm .seg-item { padding: 4px 10px; font-size: 12px; }
+.seg-item:hover { color: var(--accent); background: var(--hover); }
+.seg-item.is-on { color: var(--accent); box-shadow: inset 0 -3px var(--accent); }
+.seg-item:focus-visible { outline-offset: -3px; }
+.seg-sm .seg-item { padding-inline: 6px; font-size: 13px; }
 
 /* --------------------------------- stats --------------------------------- */
 
@@ -649,12 +608,12 @@ kbd {
 .team-link { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 .team-link:hover { color: var(--accent); }
 .team-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-.team-dot.lg { width: 22px; height: 22px; border-radius: 10px; }
+.team-dot.lg { width: 22px; height: 22px; border-radius: var(--r-sm); }
 
 .cmp-btn {
   width: 22px;
   height: 22px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--hairline-strong);
   background: transparent;
   color: var(--text-3);
@@ -705,7 +664,7 @@ kbd {
   place-items: center;
   width: 22px;
   height: 22px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   font-size: 11px;
   font-weight: 600;
 }
@@ -727,7 +686,7 @@ kbd {
   gap: 8px;
   height: 38px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--hairline);
   background: var(--card);
   color: var(--text-3);
@@ -744,7 +703,7 @@ kbd {
 select {
   height: 38px;
   padding: 0 32px 0 12px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--hairline);
   background-color: var(--card);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2386868b' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
@@ -771,7 +730,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   height: 38px;
   min-width: 42px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--hairline);
   background: var(--card);
   color: var(--text-2);
@@ -804,7 +763,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   text-align: left;
   width: 100%;
 }
-.mini-card:hover { border-color: var(--hairline-strong); transform: translateY(-1px); }
+.mini-card:hover { background: var(--hover); border-color: var(--accent); }
 .as-button { cursor: pointer; font: inherit; color: inherit; }
 /* `.as-button`'s font reset is later in the file than `.tag`, so a tag that is also a
    button rendered at the body's 15px/22 instead of the tag's 12px/18 — the All-America
@@ -832,7 +791,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   border-radius: var(--r-lg);
   transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease), border-color 0.25s;
 }
-.league-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); border-color: var(--hairline-strong); }
+.league-card:hover { border-color: var(--accent); background: var(--hover); }
 .league-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .league-pill {
   display: inline-grid;
@@ -840,7 +799,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   height: 26px;
   min-width: 34px;
   padding: 0 9px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.03em;
@@ -881,7 +840,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
 
 /* -------------------------------- profile -------------------------------- */
 
-.profile-hero { border-bottom: 1px solid var(--hairline); padding: 24px 0 0; }
+.profile-hero { background: var(--card); border-bottom: 1px solid var(--hairline); }
 .profile-hero-inner { max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
 
 .crumbs {
@@ -904,7 +863,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
    Honorable Mention, ’24") and wraps at every phone width, so its second line painted
    outside the pill and over the name. Profile tags grow instead of clipping. */
 .profile-tags .tag { height: auto; min-height: 24px; padding-block: 3px; }
-.profile-id h1 { font-size: clamp(24px, 2.6vw, 28px); font-weight: 650; letter-spacing: -0.025em; line-height: 1.15; }
+.profile-id h1, .league-hero-head h1 { font: 800 clamp(36px, 4vw, 52px)/1.04 var(--display); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .profile-sub {
   display: flex;
   align-items: center;
@@ -924,9 +883,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   display: grid;
   grid-template-columns: minmax(0, 2.05fr) minmax(0, 1fr);
   gap: 32px;
-  padding: 24px 0;
-  margin-top: 24px;
-  border-top: 1px solid var(--hairline);
+  padding: 18px 0;
 }
 .stat-group-label {
   font-size: 11px;
@@ -1003,7 +960,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   gap: 8px;
   padding: 8px 8px;
   margin: 0 -8px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   transition: background 0.16s;
 }
 .similar-row:hover { background: var(--hover); }
@@ -1058,13 +1015,13 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   border-radius: var(--r-md);
   transition: transform 0.22s var(--ease), border-color 0.22s, box-shadow 0.22s;
 }
-.team-card:hover { transform: translateY(-2px); border-color: var(--hairline-strong); box-shadow: var(--shadow-sm); }
+.team-card:hover { background: var(--hover); border-color: var(--accent); }
 .team-crest {
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 14px;
+  border-radius: var(--r-md);
   background: var(--card-2);
   box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-2);
@@ -1074,7 +1031,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   flex: none;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
-.team-crest.xl { width: 96px; height: 96px; border-radius: 26px; font-size: 28px; }
+.team-crest.xl { width: 96px; height: 96px; border-radius: var(--r-lg); font-size: 28px; }
 .team-card-body { display: flex; flex-direction: column; min-width: 0; }
 .team-card-name { font-size: 14px; font-weight: 600; letter-spacing: -0.015em; }
 /* the league is the only thing that tells two same-named programs apart, and one
@@ -1097,12 +1054,12 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
 .leader-mini:hover .leader-name { color: var(--accent); }
 
 .rail-teams { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; max-height: 340px; overflow-y: auto; }
-.rail-team { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin: 0 -8px; border-radius: 10px; font-size: 13px; }
+.rail-team { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin: 0 -8px; border-radius: var(--r-sm); font-size: 13px; }
 .rail-team:hover { background: var(--hover); }
 .rail-team > span:last-child { display: flex; flex-direction: column; }
 
 .league-hero-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
-.league-hero-head h1 { font-size: clamp(24px, 2.6vw, 28px); font-weight: 650; letter-spacing: -0.025em; margin: 4px 0 8px; }
+.league-hero-head h1 { margin: 4px 0 8px; }
 .stat-tabs { padding: 14px 20px 0; }
 
 /* -------------------------------- compare -------------------------------- */
@@ -1189,7 +1146,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
 .cmp-plus {
   width: 42px;
   height: 42px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   border: 1px dashed var(--hairline-strong);
   background: transparent;
   color: var(--text-3);
@@ -1259,7 +1216,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   max-width: 560px;
   background: var(--card);
   border: 1px solid var(--hairline);
-  border-radius: 20px;
+  border-radius: var(--r-lg);
   border-color: var(--hairline-strong);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
@@ -1292,14 +1249,14 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   width: 100%;
   padding: 8px 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   background: transparent;
   text-align: left;
   cursor: pointer;
   font: inherit;
 }
 .palette-item.is-active { background: var(--accent-soft); }
-.palette-glyph { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--card-2); color: var(--text-2); font-size: 13px; }
+.palette-glyph { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-sm); background: var(--card-2); color: var(--text-2); font-size: 13px; }
 .palette-label { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
 .palette-sub { font-size: 12px; color: var(--text-3); }
 .palette-kind { margin-left: auto; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
@@ -1331,11 +1288,11 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   align-items: center;
   gap: 14px;
   padding: 8px 8px 8px 12px;
-  background: var(--nav-bg);
+  background: var(--card);
   -webkit-backdrop-filter: saturate(180%) blur(24px);
   backdrop-filter: saturate(180%) blur(24px);
   border: 1px solid var(--hairline-strong);
-  border-radius: 14px;
+  border-radius: var(--r-md);
   box-shadow: var(--shadow-lg);
   animation: trayin 0.28s var(--ease) both;
   max-width: calc(100vw - 24px);
@@ -1394,7 +1351,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
 .cms-field-hint { font-size: 11px; color: var(--text-3); }
 .cms-input {
   width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--hairline-strong);
-  border-radius: 10px; background: var(--card); color: var(--text); font: inherit; font-size: 14px;
+  border-radius: var(--r-sm); background: var(--card); color: var(--text); font: inherit; font-size: 14px;
   box-shadow: 0 0 0 3px var(--accent-soft); outline: none;
 }
 .cms-textarea { height: auto; min-height: 92px; padding: 9px 11px; line-height: 1.55; resize: vertical; }
@@ -1405,7 +1362,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   /* signed out, the sign-in card is the only chrome on the page: it sits where the dock would be */
   position: fixed; z-index: 81; bottom: 20px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 8px; padding: 10px 12px; max-width: calc(100vw - 24px);
-  background: var(--nav-bg); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px);
+  background: var(--card); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px);
   border: 1px solid var(--hairline-strong); border-radius: var(--r-md); box-shadow: var(--shadow-lg);
 }
 .cms-signin-label { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
@@ -1420,7 +1377,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
 }
 .cms-sheet {
   width: min(560px, 100%); max-height: min(70vh, 620px); display: flex; flex-direction: column;
-  background: var(--card); border: 1px solid var(--hairline); border-radius: 20px; box-shadow: var(--shadow-lg);
+  background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-lg); box-shadow: var(--shadow-lg);
   animation: trayin 0.28s var(--ease) both;
 }
 .cms-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 12px; }
@@ -1475,7 +1432,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
 .cms-color { display: flex; align-items: center; gap: 8px; }
 .cms-color input[type="color"] {
   width: 38px; height: 38px; padding: 0; border: 1px solid var(--hairline-strong);
-  border-radius: 10px; background: none; cursor: pointer;
+  border-radius: var(--r-sm); background: none; cursor: pointer;
 }
 .cms-color-hex { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--text-2); }
 .cms-color-role { font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-3); }
@@ -1491,7 +1448,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
 .cms-rowhead .cms-head-year { flex: 0 0 84px; width: 84px; }
 .cms-rowhead .cms-head-x { flex: 0 0 18px; width: 18px; }
 .cms-empty-slot {
-  margin: 2px 0; padding: 10px 10px; border: 1px dashed var(--hairline-strong); border-radius: 10px;
+  margin: 2px 0; padding: 10px 10px; border: 1px dashed var(--hairline-strong); border-radius: var(--r-sm);
   color: var(--text-3); font-size: 13px;
 }
 .strength-row[data-cms], .highlight-list[data-cms], .staff-list[data-cms] { cursor: pointer; }
@@ -1562,7 +1519,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   .profile-actions { width: 100%; }
   .profile-actions .btn { flex: 1; }
   .hero-avatar { width: 84px !important; height: 84px !important; font-size: 28px !important; }
-  .page { padding-top: 32px; }
+  .page { padding-top: 16px; }
   .facts { grid-template-columns: 1fr; }
   .grades { grid-template-columns: 1fr; }
   .two-col { grid-template-columns: 1fr; }
@@ -1626,7 +1583,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
 /* ------------------------------ filter inputs ------------------------------ */
 .filter-input {
   padding: 7px 10px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--hairline);
   background: var(--card);
   color: var(--text);
@@ -1655,7 +1612,7 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
 .form-strip { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
 .form-dot {
   display: inline-grid; place-items: center;
-  width: 22px; height: 22px; border-radius: 10px;
+  width: 22px; height: 22px; border-radius: var(--r-sm);
   font-size: 11px; font-weight: 600;
 }
 .form-dot.is-w { background: color-mix(in srgb, #1f9d55 18%, transparent); color: #1f7a44; }
@@ -1689,7 +1646,6 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
      between photo and buttons. Keep the stack, but shrink the pieces. */
   .profile-head { gap: 12px; }
   .profile-id { min-width: 0; }
-  .profile-id h1 { font-size: 24px; }
   .hero-avatar { width: 72px !important; height: 72px !important; font-size: 28px !important; }
   .profile-tags { margin-bottom: 6px; }
 
@@ -1859,7 +1815,7 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
   height: 38px;
   padding: 0 12px;
   border: 1px solid var(--hairline-strong);
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   background: var(--card);
   color: var(--text);
   font: inherit;
@@ -1955,7 +1911,7 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
 /* header controls were 32px, under a comfortable touch target */
 @media (max-width: 640px) {
   .searchbtn, .iconbtn { width: 40px; height: 40px; }
-  .seg-item { min-height: 34px; padding-block: 6px; }
+  .seg-item { padding-inline: 6px; }
 }
 
 /* the add-to-compare "+" was a 22px target and the text link 19px; both are bare
@@ -2156,7 +2112,7 @@ a.vs-team:hover { color: var(--accent); }
 @media (max-width: 640px) {
   .team-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 16px; }
   .team-stats .stat-label { height: 2.4em; line-height: 1.2; display: flex; align-items: flex-end; }
-  .team-stats .stat-value { font-size: 28px; }
+  .team-stats .stat-value { font-size: 26px; }
 }
 
 /* a card followed by the roster grid had no gap at all: `.card + .card` only
@@ -2172,7 +2128,7 @@ a.vs-team:hover { color: var(--accent); }
   gap: 12px;
   padding: 8px 8px;
   margin: 0 -10px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
 }
 .franchise-list li.is-viewing { background: var(--hover); }
 .franchise-name { font-weight: 600; font-size: 14px; }
@@ -2215,7 +2171,7 @@ a.vs-team:hover { color: var(--accent); }
   padding: 6px;
   background: var(--card);
   border: 1px solid var(--hairline);
-  border-radius: 20px;
+  border-radius: var(--r-lg);
   border-color: var(--hairline-strong);
   box-shadow: var(--shadow-lg);
   /* no fill mode: a throttled headless browser never ticks the animation and
@@ -2228,7 +2184,7 @@ a.vs-team:hover { color: var(--accent); }
   align-items: center;
   min-height: 46px;
   padding: 0 14px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   font-size: 15px;
   font-weight: 600;
   color: var(--text-2);
@@ -2492,7 +2448,6 @@ a.vs-team:hover { color: var(--accent); }
 
 /* controls that scrolled sideways: a wrapping pill row reads better than a clipped one */
 @media (max-width: 640px) {
-  .segmented { flex-wrap: wrap; overflow: visible; }
   .record-metrics { flex-wrap: wrap; overflow: visible; }
   .stat-tabs .segmented { flex-wrap: wrap; overflow: visible; }
   .rail-teams > * { min-width: 0; }
@@ -2568,7 +2523,7 @@ a.vs-team:hover { color: var(--accent); }
   z-index: 300;
   max-width: 260px;
   padding: 8px 8px;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   background: var(--text);
   color: var(--card);
   font-size: 12px;
@@ -2656,7 +2611,7 @@ a.vs-team:hover { color: var(--accent); }
   width: 100%; /* auto margins on a flex item shrink-to-fit, which crushed the skeleton */
   max-width: var(--maxw);
   margin: 0 auto;
-  padding: 44px 24px 88px;
+  padding: 24px 24px 64px;
 }
 .skel-hero { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; margin-top: 24px; }
 .skel-hero-side { display: flex; flex-direction: column; gap: 16px; }
@@ -2707,5 +2662,4 @@ a.vs-team:hover { color: var(--accent); }
     animation: none !important;
     transform: none !important;
   }
-  .seg-ink { transition: none !important; }
 }

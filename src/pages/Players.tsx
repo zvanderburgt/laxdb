@@ -226,9 +226,11 @@ export default function Players() {
     (hs.trim() ? 1 : 0) +
     (minGp ? 1 : 0);
 
+  const column = (key: SortKey, classes = "") =>
+    sort === key ? `${classes} is-sorted` : classes;
   const th = (k: SortKey, label: React.ReactNode, cls = "") => (
     <th
-      className={`sortable ${cls} ${sort === k ? "is-sorted" : ""}`}
+      className={column(k, `sortable ${cls}`)}
       aria-sort={sort === k ? (dir === "desc" ? "descending" : "ascending") : "none"}
       tabIndex={0}
       onClick={() => toggleSort(k)}
@@ -250,7 +252,7 @@ export default function Players() {
     <div className="page page-wide">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Database</div>
+          <div className="eyebrow">Directory</div>
           <h1>Players</h1>
           <p className="muted" aria-busy={pending || undefined}>
             {pending ? (
@@ -447,25 +449,27 @@ export default function Players() {
                   className={`cmp-btn ${has(p.id) ? "is-on" : ""}`}
                   onClick={() => toggle(p.id)}
                   aria-label={`Compare ${p.name}`}
-                  title="Add to comparison"
+                  aria-pressed={has(p.id)}
+                  title={has(p.id) ? "Remove from comparison" : "Add to comparison"}
                 >
-                  +
+                  {has(p.id) ? "✓" : "+"}
                 </button>
               ),
               cells: [
                 { label: <Term k="pos" />, value: p.position ?? "—" },
-                { label: "GP", value: s.gp },
-                { label: "G", value: s.g },
-                { label: "AST", value: s.a },
-                { label: "PTS", value: s.pts, strong: true },
-                { label: "GB", value: s.gb },
-                { label: "PTS/G", value: (s.gp ? ((s.pts ?? 0) / s.gp) : 0).toFixed(2) },
+                { label: "GP", value: s.gp, strong: sort === "gp" },
+                { label: "G", value: s.g, strong: sort === "g" },
+                { label: "AST", value: s.a, strong: sort === "a" },
+                { label: "PTS", value: s.pts, strong: sort === "pts" },
+                { label: "GB", value: s.gb, strong: sort === "gb" },
+                { label: "PTS/G", value: (s.gp ? ((s.pts ?? 0) / s.gp) : 0).toFixed(2), strong: sort === "ppg" },
               ],
             };
           })}
         />
         <div className="table-wrap hide-sm">
           <table className="data-table">
+            <caption className="sr-only">Player statistics, sorted by {sort} {dir === "desc" ? "descending" : "ascending"}</caption>
             <thead>
               <tr>
                 {th("name", "Player")}
@@ -487,7 +491,7 @@ export default function Players() {
                 const club = clubFor(p as any);
                 return (
                   <tr key={p.id} data-k={p.id}>
-                    <td>
+                    <td className={column("name")}>
                       <Link to={`/player/${p.slug}`} className="cell-player">
                         <PlayerAvatar player={p} size={30} />
                         <span>
@@ -500,29 +504,30 @@ export default function Players() {
                         </span>
                       </Link>
                     </td>
-                    <td className="c"><PositionBadge pos={p.position} /></td>
-                    <td>
+                    <td className={column("position", "c")}><PositionBadge pos={p.position} /></td>
+                    <td className={column("team")}>
                       <Link to={`/team/${club.slug}`} className="team-link">
                         <span className="team-dot" style={{ background: club.color }} />
                         <span className="team-name">{club.shortName}</span>
                       </Link>
                     </td>
                     <td className="muted small">{(p as { leagueShort?: string }).leagueShort || leagueById.get(p.leagueId)?.short}</td>
-                    <td className="c muted">{p.classYear ?? "—"}</td>
-                    <td className="r num">{s.gp}</td>
-                    <td className="r num">{s.g}</td>
-                    <td className="r num">{s.a}</td>
-                    <td className="r num strong">{s.pts}</td>
-                    <td className="r num">{s.gb}</td>
-                    <td className="r num">{(s.gp ? ((s.pts ?? 0) / s.gp) : 0).toFixed(2)}</td>
+                    <td className={column("classYear", "c muted")}>{p.classYear ?? "—"}</td>
+                    <td className={column("gp", "r num")}>{s.gp}</td>
+                    <td className={column("g", "r num")}>{s.g}</td>
+                    <td className={column("a", "r num")}>{s.a}</td>
+                    <td className={column("pts", "r num")}>{s.pts}</td>
+                    <td className={column("gb", "r num")}>{s.gb}</td>
+                    <td className={column("ppg", "r num")}>{(s.gp ? ((s.pts ?? 0) / s.gp) : 0).toFixed(2)}</td>
                     <td className="r">
                       <button
                         className={`cmp-btn ${has(p.id) ? "is-on" : ""}`}
                         onClick={() => toggle(p.id)}
                         aria-label={`Compare ${p.name}`}
-                        title="Add to comparison"
+                        aria-pressed={has(p.id)}
+                        title={has(p.id) ? "Remove from comparison" : "Add to comparison"}
                       >
-                        +
+                        {has(p.id) ? "✓" : "+"}
                       </button>
                     </td>
                   </tr>

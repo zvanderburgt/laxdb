@@ -96,9 +96,9 @@ export default function ComparePage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Tools</div>
+          <div className="eyebrow">Head to head</div>
           <h1>Compare players</h1>
-          <p className="muted">Line up to three players side by side. Careers, size, and production.</p>
+          <p className="muted">Compare career totals and profiles for up to three players.</p>
         </div>
         <div className="page-actions">
           {picks.length < 3 ? (
@@ -157,13 +157,13 @@ export default function ComparePage() {
         </Card>
       ) : (
         <Card padded={false} className="cmp-card">
-          <div className="table-scroll">
+          <div className="table-scroll" role="region" aria-label="Player comparison" tabIndex={0}>
             <table className="cmp-table">
               <thead>
                 <tr>
                   <th className="cmp-corner">Player</th>
                   {picks.map((p) => (
-                    <th key={p.id}>
+                    <th scope="col" key={p.id}>
                       <div className="cmp-head">
                         <PlayerAvatar player={p} size={56} />
                         <Link to={`/player/${p.slug}`} className="cmp-name">{p.name}</Link>
@@ -182,7 +182,7 @@ export default function ComparePage() {
                 </tr>
                 {BIOS.map((r) => (
                   <tr key={r.label} className="bio-row">
-                    <td className="cmp-label">{r.label}</td>
+                    <th scope="row" className="cmp-label">{r.label}</th>
                     {picks.map((p) => <td key={p.id}>{r.get(p)}</td>)}
                   </tr>
                 ))}
@@ -194,7 +194,7 @@ export default function ComparePage() {
                   const max = r.max ?? Math.max(...vals, 1);
                   return (
                     <tr key={r.key}>
-                      <td className="cmp-label">{r.label}</td>
+                      <th scope="row" className="cmp-label">{r.label}</th>
                       {picks.map((p, i) => (
                         <td key={p.id}>
                           <div className="cmp-val">
@@ -209,7 +209,7 @@ export default function ComparePage() {
                   );
                 })}
                 <tr className="bio-row">
-                  <td className="cmp-label">Current season</td>
+                  <th scope="row" className="cmp-label">Latest season</th>
                   {picks.map((p) => (
                     <td key={p.id}>
                       <Link className="link-arrow small" to={`/player/${p.slug}`}>

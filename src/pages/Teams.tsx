@@ -720,7 +720,7 @@ export function TeamPage() {
   return (
     <div className="profile" style={{ ["--club" as string]: club } as React.CSSProperties}>
       <div className="profile-hero team-hero">
-        <div className="profile-hero-inner">
+        <div className="profile-hero-inner profile-banner">
           <div className="crumbs">
             <Link to="/teams">Teams</Link>
             <span>/</span>

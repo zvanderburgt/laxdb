@@ -1,14 +1,21 @@
 # LAXDB style guide · The Scorebook
 
-**Use this direction for new pages and planned redesigns.** [Open the light and dark specimen](scorebook.html) · [Review and rollout](frontend-redesign.md) · [Existing implementation](../DESIGN.md)
+**Use this direction for all pages.** [Open the light and dark specimen](scorebook.html) · [Review and rollout](frontend-redesign.md)
 
 Think of the printed lineup sheet at a lacrosse game. The masthead identifies the sport, the top line tells you whose record you’re reading, and a straight edge takes your eye from a name to a number. Give fans a recognizable place to land and a quiet place to compare.
+
+## Production patterns
+
+- Start directories with `.page-head`, a short `.eyebrow` and one heading. Use the shared `Segmented` control for switching views. Check focus, arrow keys, Home and End.
+- Follow [Player](../src/pages/PlayerPage.tsx) for profiles. Put identity and actions in `.profile-banner`. Keep the season and career groups on the neutral surface below the gold rule.
+- Follow [Scores](../src/pages/Scores.tsx) for results. Keep the score centered, allow team names to wrap and check missing crests. Preserve team and game links.
+- Use [Players](../src/pages/Players.tsx) for mobile stat blocks. For side-by-side comparisons keep row labels visible and let only the table scroll, as in [Compare](../src/pages/Compare.tsx).
 
 ## Start a page
 
 1. Write the question it answers. For “Who led Division I in goals?” use **Goals** as the heading and “NCAA Division I · 2026 · Regular season” as context. Remove duplicate labels like “Leaders / Stat leaders.”
 2. Put the relevant controls, qualification rule and source within the same section as the answer. Keep the current selection in shared URLs where supported.
-3. Choose a layout below. Start with the shared primitives in [ui.tsx](../src/components/ui.tsx). Until the shared styles migrate, keep production controls consistent with the app and avoid local copies of the theme.
+3. Choose a layout below. Start with the shared primitives in [ui.tsx](../src/components/ui.tsx). Use the [shared theme tokens](../src/styles.css) and [Scorebook layouts](../src/scorebook.css) in both themes.
 4. Check the narrow layout, dark theme, missing data and keyboard path before shipping.
 
 | Page | First screen | Then |
@@ -28,7 +35,7 @@ Think of the printed lineup sheet at a lacrosse game. The masthead identifies th
 
 ## Colour reference
 
-Proposed CSS roles map onto the existing theme. The specimen implements the core pairs.
+These roles come from the shared theme in [styles.css](../src/styles.css).
 
 | CSS role | Light | Dark | Job |
 | --- | --- | --- | --- |
@@ -49,15 +56,15 @@ Use underlines for inline links and a visible arrow for sort order. Keep W, L, O
 
 | Use | Face | Size / line height | Weight |
 | --- | --- | --- | --- |
-| Wordmark, short page titles | Barlow Condensed, Arial Narrow, sans-serif | 48/50 desktop, 36/40 phone | 800 |
-| Player and team names in profiles | Same display family, proper case | 48/52 → 36/40 | 800 |
-| Section title | System sans | 20/26 | 700 |
+| Short page titles | Barlow Condensed, Arial Narrow, sans-serif | 48/50 desktop, 36/40 phone | 800 |
+| Player and team names in profiles | Same display family, proper case | 52/54 → 36/37 | 800 |
+| Section title | Barlow Condensed | 24/27 | 800 |
 | Score or primary total | System sans, tabular | 32/36 → 26/32 | 700 |
 | Body, controls | System sans | 16/24 | 400 or 600 |
 | Table values and names | System sans, tabular numbers | 14/20 | 400, 700 for selected stat |
 | Context / column headers | System sans | 13/18 or 12/16 | 500 or 700 |
 
-Use uppercase only for short labels, abbreviations and the wordmark. Limit tracking to 0.06em on labels. Preserve accents and full names, including on phones. The specimen uses locally available fonts. [Leaders](../src/pages/Leaders.tsx) bundles Barlow Condensed Latin 800 through Fontsource. Reuse the [pilot styles](../src/scorebook.css) and test fallback wrapping.
+Use uppercase only for short labels, abbreviations and the wordmark. Limit tracking to 0.06em on labels. Preserve accents and full names, including on phones. The specimen uses locally available fonts. [The app](../src/main.tsx) bundles Barlow Condensed Latin 800 through Fontsource. Reuse the [shared styles](../src/scorebook.css) and test fallback wrapping.
 
 Keep the existing 1180px maximum width. Use 24px side padding, 16px at 640px and below. Space related elements by 4 or 8px, groups by 16px and sections by 24–32px. At 900px and below, stack secondary content. Preserve the existing compact navigation breakpoint. Use 4px corners on controls, 6px on portraits, square table edges. Pills are for removable filters only.
 

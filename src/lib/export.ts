@@ -29,31 +29,22 @@ export function downloadPlayerCard(player: Player, team?: Team, league?: League)
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
-  // background
-  const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, "#0b0d12");
-  bg.addColorStop(1, "#141821");
-  ctx.fillStyle = bg;
+  ctx.fillStyle = "#092137";
   ctx.fillRect(0, 0, W, H);
-
-  // team colour wash
-  const accent = team?.colors?.[0] ?? "#0071e3";
-  const wash = ctx.createRadialGradient(980, 120, 40, 980, 120, 620);
-  wash.addColorStop(0, `${accent}55`);
-  wash.addColorStop(1, "transparent");
-  ctx.fillStyle = wash;
-  ctx.fillRect(0, 0, W, H);
-
+  ctx.fillStyle = "#ffd43b";
+  ctx.fillRect(0, 0, W, 10);
   const pad = 64;
-  ctx.textBaseline = "alphabetic";
-
-  // wordmark
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `600 22px ${FONT}`;
-  ctx.fillText("LAXDB", pad, pad + 8);
-  ctx.fillStyle = "rgba(255,255,255,0.45)";
-  ctx.font = `400 15px ${FONT}`;
-  ctx.fillText(`${league?.name ?? ""}${league ? " · " : ""}${data_meta_season()}`, pad, pad + 32);
+  const cur = currentSeason(player);
+  const logo = document.querySelector<HTMLImageElement>('img[src="/laxdb.svg"]');
+  if (logo?.complete && logo.naturalWidth) {
+    ctx.drawImage(logo, pad, 34, 154, 44);
+  } else {
+    ctx.font = `800 38px "Barlow Condensed", ${FONT}`;
+    ctx.fillText("LAXDB", pad, pad + 8);
+  }
+  ctx.fillStyle = "#d2e1eb";
+  ctx.font = `500 20px ${FONT}`;
+  ctx.fillText([league?.name, cur.season].filter(Boolean).join(" · "), pad, pad + 44);
 
   // initials chip
   const initials = player.name
@@ -62,10 +53,10 @@ export function downloadPlayerCard(player: Player, team?: Team, league?: League)
     .join("")
     .slice(0, 2)
     .toUpperCase();
-  ctx.fillStyle = accent;
-  roundRect(ctx, pad, 150, 96, 96, 26);
+  ctx.fillStyle = "#ffd43b";
+  roundRect(ctx, pad, 150, 96, 96, 6);
   ctx.fill();
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = "#092137";
   ctx.font = `600 38px ${FONT}`;
   ctx.textAlign = "center";
   ctx.fillText(initials, pad + 48, 212);
@@ -73,9 +64,9 @@ export function downloadPlayerCard(player: Player, team?: Team, league?: League)
 
   // name + subhead
   ctx.fillStyle = "#ffffff";
-  ctx.font = `700 62px ${FONT}`;
+  ctx.font = `800 66px "Barlow Condensed", ${FONT}`;
   ctx.fillText(clip(ctx, player.name, W - pad * 2 - 130), pad + 128, 208);
-  ctx.fillStyle = "rgba(255,255,255,0.62)";
+  ctx.fillStyle = "#d2e1eb";
   ctx.font = `400 24px ${FONT}`;
   const sub = [player.positionName, team?.name, player.classYear ? `Class of ${player.classYear}` : ""]
     .filter(Boolean)
@@ -83,7 +74,6 @@ export function downloadPlayerCard(player: Player, team?: Team, league?: League)
   ctx.fillText(clip(ctx, sub, W - pad * 2 - 130), pad + 128, 244);
 
   // stat cells
-  const cur = currentSeason(player);
   const career = careerTotals(player);
   const isGoal = player.position === "G";
   const cells = isGoal
@@ -111,7 +101,7 @@ export function downloadPlayerCard(player: Player, team?: Team, league?: League)
       ctx.lineTo(x - 16, top + 128);
       ctx.stroke();
     }
-    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    ctx.fillStyle = "#d2e1eb";
     ctx.font = `500 14px ${FONT}`;
     ctx.fillText(label, x, top + 22);
     ctx.fillStyle = "#ffffff";
@@ -120,7 +110,7 @@ export function downloadPlayerCard(player: Player, team?: Team, league?: League)
   });
 
   // footer
-  ctx.fillStyle = "rgba(255,255,255,0.45)";
+  ctx.fillStyle = "#d2e1eb";
   ctx.font = `400 16px ${FONT}`;
   const span = player.seasons.length
     ? `${player.seasons[0].season}–${player.seasons[player.seasons.length - 1].season}`
@@ -131,7 +121,7 @@ export function downloadPlayerCard(player: Player, team?: Team, league?: League)
     H - pad
   );
   ctx.textAlign = "right";
-  ctx.fillStyle = "rgba(255,255,255,0.35)";
+  ctx.fillStyle = "#d2e1eb";
   ctx.fillText(fmtDate(new Date().toISOString()), W - pad, H - pad);
   ctx.textAlign = "left";
 
@@ -162,8 +152,4 @@ function clip(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
   let out = text;
   while (out.length > 3 && ctx.measureText(`${out}…`).width > maxWidth) out = out.slice(0, -1);
   return `${out}…`;
-}
-
-function data_meta_season() {
-  return "2026 season";
 }

@@ -133,12 +133,13 @@ export default function Game() {
   }
 
   const homeWon = game ? game.hs > game.as : false;
+  const tied = game && game.hs === game.as;
 
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">{game?.venue || "Game"}</div>
+          <div className="eyebrow">{game?.venue || "Box score"}</div>
           <h1 className="vs-title">
             <Link to={`/team/${away.slug}`} className="vs-team">
               <TeamLogo team={away} size={30} />
@@ -152,7 +153,7 @@ export default function Game() {
           </h1>
           <p className="muted">
             {fmtDate(date)} ·{" "}
-            {game ? (homeWon ? `${home.shortName} won` : `${away.shortName} won`) : "no score on file"}
+            {game ? tied ? "Final · Tie" : (homeWon ? `${home.shortName} won` : `${away.shortName} won`) : "no score on file"}
           </p>
         </div>
       </div>

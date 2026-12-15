@@ -138,7 +138,7 @@ export function LeaguesPage() {
             <div className="league-level">{l.level}</div>
             <h3>{l.name}</h3>
             <p className="muted">
-              {teams} teams · {players} players
+              {teams} teams · {players.toLocaleString()} players
             </p>
             {top ? (
               <div className="league-top">
@@ -482,7 +482,7 @@ function StandingsCard({ league }: { league: League }) {
         <div>
           <h3 className="card-title">Standings</h3>
           <p className="muted small">
-            {data.meta.season} · {rows.length} teams · sorted by win percentage
+            {data.meta.season || SEASON_RANGE[1]} · {rows.length} teams · sorted by win percentage
             <Provenance feed="the conference's published standings" />
           </p>
         </div>
@@ -677,7 +677,7 @@ export function LeaguePage() {
   return (
     <div className="profile">
       <div className="profile-hero">
-        <div className="profile-hero-inner">
+        <div className="profile-hero-inner profile-banner">
           <div className="crumbs">
             <Link to="/leagues">Leagues</Link>
             <span>/</span>
@@ -691,16 +691,18 @@ export function LeaguePage() {
                 <span className="tag">{league.country}</span>
               </div>
               <h1 data-cms="league.name" data-cms-id={league.id}>{league.name}</h1>
-              <p className="muted"><span data-cms="league.level" data-cms-id={league.id}>{league.level}</span> · {teams.length} teams · {pool.length} players tracked</p>
+              <p className="muted"><span data-cms="league.level" data-cms-id={league.id}>{league.level}</span></p>
             </div>
           </div>
+        </div>
+        <div className="profile-hero-inner">
           <div className="profile-stats">
-            <Stat label="Players" value={pool.length} tone="accent" />
+            <Stat label="Players" value={pool.length.toLocaleString()} tone="accent" />
             <Stat label="Teams" value={teams.length} />
             <Stat label="Career goals" value={totalGoals.toLocaleString()} />
             <Stat
               label="Seasons"
-              value={`${SEASON_RANGE[0] || data.meta.season}–${data.meta.season}`}
+              value={Array.from(new Set(SEASON_RANGE.filter(Boolean))).join("–") || data.meta.season || "—"}
             />
           </div>
         </div>
@@ -716,7 +718,7 @@ export function LeaguePage() {
             <div className="card-toolbar">
               <div>
                 <h3 className="card-title">Leaderboard</h3>
-                <p className="muted small">{data.meta.season} regular season</p>
+                <p className="muted small">{data.meta.season || SEASON_RANGE[1]} regular season</p>
               </div>
               <div className="head-controls">
                 <select value={activePos} onChange={(e) => setPos(e.target.value)} aria-label="Position">

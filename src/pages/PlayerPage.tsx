@@ -173,7 +173,7 @@ function Profile({ player }: { player: Player }) {
   return (
     <div className="profile">
       <div className="profile-hero">
-        <div className="profile-hero-inner">
+        <div className="profile-hero-inner profile-banner">
           <div className="crumbs">
             <Link to="/players">Players</Link>
             <span>/</span>
@@ -262,12 +262,10 @@ function Profile({ player }: { player: Player }) {
             <div className="profile-actions">
               <button
                 className={`btn ${has(player.id) ? "btn-secondary" : "btn-primary"}`}
+                aria-pressed={has(player.id)}
                 onClick={() => toggle(player.id)}
               >
-                {has(player.id) ? "In comparison ✓" : "Compare"}
-              </button>
-              <button className="btn btn-secondary" onClick={copy}>
-                {copied ? "Link copied" : "Share"}
+                {has(player.id) ? "Added ✓" : "Compare"}
               </button>
               <button
                 className={`btn ${saved ? "btn-secondary is-saved" : "btn-secondary"}`}
@@ -277,16 +275,33 @@ function Profile({ player }: { player: Player }) {
               >
                 {saved ? "★ Saved" : "☆ Save"}
               </button>
-              <button
-                className="btn btn-secondary"
-                onClick={() => downloadPlayerCard(player, team, league)}
-                title="Download a shareable card"
-              >
-                Card
-              </button>
+              <details className="profile-more" onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector("summary")?.focus();
+                }
+              }} onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+              }}>
+                <summary className="btn btn-secondary">More</summary>
+                <div>
+                  <button className="btn btn-secondary" onClick={copy}>
+                    {copied ? "Link copied" : "Share"}
+                  </button>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => downloadPlayerCard(player, team, league)}
+                    title="Download a shareable card"
+                  >
+                    Download card
+                  </button>
+                </div>
+              </details>
             </div>
           </div>
 
+        </div>
+        <div className="profile-hero-inner">
           <div className="profile-stats">
             <div className="stat-group">
               <div className="stat-group-label">{cur.season} {cur.type === "playoffs" ? "playoffs" : "regular season"}</div>

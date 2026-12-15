@@ -406,7 +406,13 @@ export default function History() {
             <h1>History</h1>
           </div>
         </div>
-        <Empty title="No history imported yet" body="Run the importer to pull champion and award history." />
+        {history?.allAmericans?.length ? (
+          <AllAmericans />
+        ) : (
+          <Empty title="History is unavailable" body="Check back for champions and individual awards." />
+        )}
+        <RecordBook />
+        <Climbers />
       </div>
     );
   }

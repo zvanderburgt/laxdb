@@ -154,19 +154,9 @@ Stated plainly, because the site states it plainly too:
 
 For new pages use the [Scorebook style guide](docs/scorebook.md). See the [player specimen](docs/scorebook.html) and [frontend review and rollout plan](docs/frontend-redesign.md).
 
-The [homepage](src/pages/Home.tsx) and [Leaders page](src/pages/Leaders.tsx) share the [Scorebook theme](src/scorebook.css). All pages use the [LAXDB wordmark](public/laxdb.svg) in the navy masthead.
-
-### Existing styles on other pages
-
-One accent (`#0071e3` / `#0a84ff`), a system type stack, hairline borders, frosted chrome, 20–26px radii,
-one elevation level per surface, tabular numerals, and motion in 120/200/320/560ms steps that honours
-`prefers-reduced-motion`. Team colours appear only as identity washes and crest badges, and they are
-lifted for the dark theme rather than mixed toward white, which would desaturate a navy series into grey.
-
-The whole design system is hand-written CSS: `src/styles.css` holds the tokens and `[data-theme="dark"]`,
-`src/components/ui.tsx` holds the primitives, and there is no component library. The spec — colours, type
-scale, shadow vocabulary, component definitions, breakpoints — is `DESIGN.md` and `PRODUCT.md`, and the
-reasoning behind what was borrowed from where is `docs/design-notes.md`.
+The Scorebook design applies sitewide. [Shared tokens and layouts](src/styles.css) cover both themes.
+[Scorebook styles](src/scorebook.css) define the navy masthead, profile banners, score rows and responsive
+tables. Reuse the [React components](src/components/ui.tsx) and [LAXDB wordmark](public/laxdb.svg).
 
 ## How it is built
 

@@ -97,7 +97,8 @@
 .home-heading, .home-links { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .home-heading { border-bottom: 3px solid var(--text); min-height: 54px; padding-bottom: 8px; }
 .home-heading h2 { font: 800 34px/1.06 var(--display); text-transform: uppercase; letter-spacing: 0; }
-.home-heading select {
+.home .home-heading select {
+  min-width: 0;
   max-width: 55%;
   height: 44px;
   background-color: var(--card);
@@ -179,7 +180,7 @@
   .home-totals { font-size: 10px; text-transform: none; letter-spacing: 0; }
   .home-totals b { font-size: 23px; }
   .home-content { padding-block: 24px 44px; gap: 32px; }
-  .home-heading select { font-size: 13px; padding-left: 6px; }
+  .home .home-heading select { font-size: 13px; padding-left: 6px; }
   .home-tabs { justify-content: space-between; gap: 4px; }
   .home-tabs button, .home-links a { font-size: 13px; }
   .home-profiles, .home-leagues { grid-template-columns: minmax(0,1fr); }
@@ -194,6 +195,6 @@
 }
 @media (max-width: 375px) {
   .home-heading h2 { font-size: 24px; }
-  .home-heading select { max-width: 50%; }
+  .home .home-heading select { max-width: 50%; }
   .home-search input::placeholder { font-size: 13px; }
 }

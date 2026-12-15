@@ -18,7 +18,7 @@ export default function MyRoster() {
       <div className="page">
         <div className="page-head">
           <div>
-            <div className="eyebrow">Your workspace</div>
+            <div className="eyebrow">Saved players</div>
             <h1>My roster</h1>
             <p className="muted">Players you save are kept in this browser — no account needed.</p>
           </div>
@@ -40,7 +40,7 @@ export default function MyRoster() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Your workspace</div>
+          <div className="eyebrow">Saved players</div>
           <h1>My roster</h1>
           <p className="muted">
             {players.length} {players.length === 1 ? "player" : "players"} saved in this browser
@@ -77,7 +77,7 @@ export default function MyRoster() {
       </div>
 
       <Card padded={false}>
-        <div className="table-scroll">
+        <div className="table-scroll roster-scroll" role="region" aria-label="Saved player statistics" tabIndex={0}>
           <table className="data-table">
             <thead>
               <tr>
@@ -89,7 +89,7 @@ export default function MyRoster() {
                 <th className="r"><Term k="g" /></th>
                 <th className="r"><Term k="a" /></th>
                 <th className="r"><Term k="pts" /></th>
-                <th className="r">Career</th>
+                <th className="r">Career PTS</th>
                 <th />
               </tr>
             </thead>

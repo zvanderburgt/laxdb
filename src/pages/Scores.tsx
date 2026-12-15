@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { loadScores } from "../lib/schedule";
 import { Link } from "../lib/app";
 import { teamByName } from "../lib/data";
-import { Card, Provenance, Segmented , Skeleton, SkeletonRows } from "../components/ui";
+import { Card, Provenance, Segmented, TeamLogo, Skeleton, SkeletonRows } from "../components/ui";
 
 type Game = { date: string; home: string; away: string; hs: number; as: number; venue?: string };
 type Payload = { d1: Game[]; pll: Game[] };
@@ -52,7 +52,7 @@ export default function Scores() {
       <div className="page" aria-busy="true">
         <div className="page-head">
           <div>
-            <div className="eyebrow">Scores</div>
+            <div className="eyebrow">Results</div>
             <h1>Final scores</h1>
             <p className="muted"><Skeleton w={260} h={11} /></p>
           </div>
@@ -74,7 +74,7 @@ export default function Scores() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Scores</div>
+          <div className="eyebrow">Results</div>
           <h1>Final scores</h1>
           <p className="muted">
             {league === "d1" ? "NCAA Division I" : "Premier Lacrosse League"}
@@ -130,33 +130,32 @@ export default function Scores() {
             {day.games.map((g) => {
               const homeTeam = teamByName(g.home);
               const awayTeam = teamByName(g.away);
-              const homeWon = g.hs > g.as;
+              const score = (
+                <>
+                  <span className={g.as > g.hs ? "strong" : ""}>{g.as}</span>
+                  <span className="muted">–</span>
+                  <span className={g.hs > g.as ? "strong" : ""}>{g.hs}</span>
+                </>
+              );
               return (
                 <li key={`${g.date}-${g.home}-${g.away}`}>
-                  <span className={homeWon ? "muted" : "strong"}>
+                  <span className={g.as > g.hs ? "strong" : "muted"}>
                     {awayTeam ? (
-                      <Link to={`/team/${awayTeam.slug}`}>{awayTeam.shortName}</Link>
-                    ) : (
-                      g.away
-                    )}
+                      <Link to={`/team/${awayTeam.slug}`}>{awayTeam.shortName}<TeamLogo team={awayTeam} size={26} /></Link>
+                    ) : g.away}
                   </span>
                   {homeTeam && awayTeam ? (
-                    <Link to={`/game/${g.date}/${homeTeam.slug}/${awayTeam.slug}`} className="num score-line score-link">
-                      <span className={awayTeam && !homeWon ? "strong" : ""}>{g.as}</span>
-                      <span className="muted"> – </span>
-                      <span className={homeWon ? "strong" : ""}>{g.hs}</span>
+                    <Link to={`/game/${g.date}/${homeTeam.slug}/${awayTeam.slug}`} className="num score-line score-link"
+                      aria-label={`${awayTeam.shortName} ${g.as}, ${homeTeam.shortName} ${g.hs}, box score`}>
+                      {score}
                     </Link>
-                  ) : (
-                    <span className="num score-line">
-                      <span className={awayTeam && !homeWon ? "strong" : ""}>{g.as}</span>
-                      <span className="muted"> – </span>
-                      <span className={homeWon ? "strong" : ""}>{g.hs}</span>
-                    </span>
-                  )}
-                  <span className={homeWon ? "strong" : "muted"}>
-                    {homeTeam ? <Link to={`/team/${homeTeam.slug}`}>{homeTeam.shortName}</Link> : g.home}
+                  ) : <span className="num score-line">{score}</span>}
+                  <span className={g.hs > g.as ? "strong" : "muted"}>
+                    {homeTeam ? (
+                      <Link to={`/team/${homeTeam.slug}`}><TeamLogo team={homeTeam} size={26} />{homeTeam.shortName}</Link>
+                    ) : g.home}
                   </span>
-                  {g.venue ? <span className="muted small scores-venue">{g.venue}</span> : null}
+                  {g.venue && <span className="muted small scores-venue">{g.venue}</span>}
                 </li>
               );
             })}

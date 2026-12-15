@@ -6,6 +6,7 @@ import { loadOverrides } from "./lib/overrides";
 import { fingerprint, readEntry, readSeed, writeEntry } from "./lib/cache";
 import { installPrefetch, warmOnIdle } from "./lib/prefetch";
 import { AppSkeleton, LoadError } from "./components/ui";
+import "@fontsource/barlow-condensed/latin-800.css";
 import "./styles.css";
 import "./scorebook.css";
 
