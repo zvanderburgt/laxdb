@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Link, navigate, useCompare, useRoute, useTheme } from "../lib/app";
+import { Link, navigate, useCompare, useRoute, useTheme, type ThemePreference } from "../lib/app";
 import { useRoster } from "../lib/storage";
 import {
   data,
@@ -352,8 +352,7 @@ export function CompareTray() {
 /* ---------------------------------- footer --------------------------------- */
 
 export function Footer() {
-  const { theme, toggle } = useTheme();
-  const nextTheme = theme === "dark" ? "light" : "dark";
+  const { preference, setPreference } = useTheme();
   return (
     <footer className="footer">
       <div className="footer-inner">
@@ -398,25 +397,17 @@ export function Footer() {
         </span>
         <div className="footer-meta">
           <span>Field and box lacrosse · 2021–2026 · every figure from a published source</span>
-          <button
-            className="footer-theme"
-            onClick={toggle}
-            aria-label={`Switch to ${nextTheme} mode`}
-          >
-            {theme === "dark" ? (
-              <svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
-                <circle cx="10" cy="10" r="4" fill="currentColor" />
-                <g stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-                  <path d="M10 1.6v2M10 16.4v2M1.6 10h2M16.4 10h2M3.9 3.9l1.4 1.4M14.7 14.7l1.4 1.4M16.1 3.9l-1.4 1.4M5.3 14.7l-1.4 1.4" />
-                </g>
-              </svg>
-            ) : (
-              <svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
-                <path d="M16.5 12.4A7.2 7.2 0 016.6 3.5a7.5 7.5 0 109.9 8.9z" fill="currentColor" />
-              </svg>
-            )}
-            {nextTheme === "dark" ? "Dark mode" : "Light mode"}
-          </button>
+          <label className="footer-theme">
+            Theme
+            <select
+              value={preference}
+              onChange={(event) => setPreference(event.target.value as ThemePreference)}
+            >
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
         </div>
       </div>
     </footer>

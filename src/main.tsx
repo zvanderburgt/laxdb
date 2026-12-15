@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { savedAppearance, systemTheme } from "./lib/app";
 import { loadDataset, requestPlans } from "./lib/data";
 import { loadOverrides } from "./lib/overrides";
 import { fingerprint, readEntry, readSeed, writeEntry } from "./lib/cache";
@@ -38,13 +39,8 @@ class Boundary extends React.Component<{ children: React.ReactNode }, { error: E
 }
 
 // theme first, or a dark-mode reader gets a white flash under a page that paints from cache
-const saved = localStorage.getItem("laxdb-theme");
-document.documentElement.dataset.theme =
-  saved === "dark" || saved === "light"
-    ? saved
-    : window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
+const saved = savedAppearance();
+document.documentElement.dataset.theme = saved === "system" ? systemTheme() : saved;
 
 root.render(
   <React.StrictMode>

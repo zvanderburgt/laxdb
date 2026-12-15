@@ -33,6 +33,8 @@ Think of the printed lineup sheet at a lacrosse game. The masthead identifies th
 - Let school and club identity come from real crests, portraits and series labels. Use a neutral initials block when a photo is absent. Keep the same footprint. The [homepage illustration](../public/lacrosse-print.webp) is decorative. Keep it separate from real player records and leave a clear background behind text.
 - Use a 2px ink rule above each major table and 1px separators between rows. Reserve shadows for floating menus, dialogs and the compare tray. Let sections share an edge instead of nesting panels.
 
+The footer theme menu defaults to **System** and follows device changes immediately. **Light** and **Dark** stay selected until the reader chooses System again.
+
 ## Colour reference
 
 These roles come from the shared theme in [styles.css](../src/styles.css).

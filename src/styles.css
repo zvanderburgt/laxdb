@@ -1499,22 +1499,23 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   color: var(--text-3);
 }
 .footer-meta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.footer-theme {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border: 1px solid var(--hairline);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-2);
+.footer-theme { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.footer-theme select {
+  color-scheme: dark;
+  color: white;
+  background-color: var(--nav-bg);
+  border: 1px solid #7891a5;
+  border-radius: 4px;
+  height: 34px;
+  padding: 0 6px 0 10px;
   font: inherit;
-  line-height: 1;
   cursor: pointer;
-  transition: color 0.2s, border-color 0.2s;
+  appearance: auto;
+  background-image: none;
 }
-.footer-theme:hover { color: var(--text); border-color: var(--hairline-strong); }
-.footer-theme:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
+.footer-theme select:hover { border-color: white; }
+.footer-theme select:focus-visible { outline: 2px solid var(--ball); outline-offset: 3px; }
+@media (pointer: coarse) { .footer-theme select { height: 44px; font-size: 16px; } }
 
 /* ------------------------------- responsive ------------------------------ */
 

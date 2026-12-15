@@ -146,32 +146,49 @@ export function Link({
 
 type Theme = "light" | "dark";
 
-const ThemeCtx = createContext<{ theme: Theme; toggle: () => void }>({
-  theme: "light",
-  toggle: () => {},
-});
+export type ThemePreference = Theme | "system";
+
+export function savedAppearance(): ThemePreference {
+  const saved = localStorage.getItem("laxdb-theme");
+  return saved === "light" || saved === "dark" ? saved : "system";
+}
+
+export function systemTheme(): Theme {
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+const ThemeCtx = createContext<{
+  theme: Theme;
+  preference: ThemePreference;
+  setPreference: (value: ThemePreference) => void;
+}>({ theme: "light", preference: "system", setPreference: () => {} });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem("laxdb-theme");
-    if (saved === "light" || saved === "dark") return saved;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  });
+  const [preference, setPreference] = useState(savedAppearance);
+  const [system, setSystem] = useState(systemTheme);
+  const theme = preference === "system" ? system : preference;
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setSystem(media.matches ? "dark" : "light");
+    media.addEventListener("change", update);
+    update();
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (preference === "system") localStorage.removeItem("laxdb-theme");
+    else localStorage.setItem("laxdb-theme", preference);
+  }, [preference]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("laxdb-theme", theme);
     document
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute("content", theme === "dark" ? "#000000" : "#fbfbfd");
   }, [theme]);
 
-  const toggle = useCallback(
-    () => setTheme((t) => (t === "light" ? "dark" : "light")),
-    []
-  );
-
-  return <ThemeCtx.Provider value={{ theme, toggle }}>{children}</ThemeCtx.Provider>;
+  return <ThemeCtx.Provider value={{ theme, preference, setPreference }}>{children}</ThemeCtx.Provider>;
 }
 
 export const useTheme = () => useContext(ThemeCtx);
