@@ -460,3 +460,31 @@ main :is(select,.input,.filter-input):focus-visible, .filter-search:focus-within
   .team-grid, .cards-grid { grid-template-columns: minmax(0,1fr); }
   .team-group .section-head { gap: 4px 12px; }
 }
+
+/* When a portrait is unavailable, keep the crest visible behind the initials. */
+.avatar-crest {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: #fff;
+  color: #fff;
+  position: relative;
+}
+.avatar-crest > img {
+  position: absolute;
+  width: 92%;
+  height: 92%;
+  object-fit: contain;
+}
+.avatar-crest > span {
+  position: relative;
+  width: 100%;
+  text-align: center;
+  background: rgb(9 33 55 / 84%);
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: .035em;
+}

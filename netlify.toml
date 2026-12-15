@@ -66,8 +66,24 @@
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 
+# Keep /players HTML revalidated. Only portrait directories get a week of caching.
 [[headers]]
-  for = "/players/*"
+  for = "/players/ds/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/players/gs/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/players/ncaa/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/players/pll/*"
   [headers.values]
     Cache-Control = "public, max-age=604800"
 

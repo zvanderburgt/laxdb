@@ -47,7 +47,17 @@
 /logos/*
   cache-control: public, max-age=604800
 
-/players/*
+# Keep /players HTML revalidated. Only portrait directories get a week of caching.
+/players/ds/*
+  cache-control: public, max-age=604800
+
+/players/gs/*
+  cache-control: public, max-age=604800
+
+/players/ncaa/*
+  cache-control: public, max-age=604800
+
+/players/pll/*
   cache-control: public, max-age=604800
 
 /index.html

@@ -206,8 +206,9 @@ Netlify needs both `dist/` and the six server functions in `netlify/functions-bu
 [netlify.toml](netlify.toml) runs `npm run cms:build && npm run build` to generate both from a
 clean checkout. To deploy on push, link the existing Netlify project to `zvanderburgt/laxdb`,
 set the production branch to `main`, and enable builds and auto publishing. The separate
-`scripts/rebuild-all.sh` job publishes through `scripts/deploy-netlify.py` directly. A successful
-data refresh alone does not verify the Git integration.
+`scripts/rebuild-all.sh` job publishes through `scripts/deploy-netlify.py` directly. Before a direct production
+deploy, the script checks that the checkout includes the latest commit on GitHub’s `main`.
+If a refresh falls behind, update the checkout and rebuild before publishing again.
 
 Rebuilding the dataset:
 

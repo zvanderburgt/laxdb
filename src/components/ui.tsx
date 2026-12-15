@@ -2,7 +2,7 @@ import React from "react";
 import { Link } from "../lib/app";
 import { useFlipRows } from "../lib/motion";
 import type { Player, Team } from "../lib/types";
-import { assetUrl, currentSeason, data, fmtDate, positionLabel } from "../lib/data";
+import { assetUrl, currentSeason, data, fmtDate, positionLabel, teamById } from "../lib/data";
 
 /* --------------------------------- avatar --------------------------------- */
 
@@ -16,16 +16,20 @@ export function Avatar({
   radius,
   className = "",
   photo,
+  crest,
 }: {
   name?: string;
   size?: number;
   radius?: number;
   className?: string;
   photo?: string;
+  crest?: string;
 }) {
+  const [failedPhoto, setFailedPhoto] = React.useState<string>();
+  const [failedCrest, setFailedCrest] = React.useState<string>();
   const initials = (name ?? "")
-    .replace(/[^A-Za-z' ]/g, "")
-    .split(" ")
+    .replace(/[^\p{L}\p{M}\s]/gu, "")
+    .split(/\s+/)
     .filter(Boolean)
     .map((w) => w[0])
     .slice(0, 2)
@@ -42,7 +46,14 @@ export function Avatar({
       }}
       aria-hidden="true"
     >
-      {photo ? <img src={assetUrl(photo)} alt="" loading="lazy" /> : initials}
+      {photo && photo !== failedPhoto ? (
+        <img src={assetUrl(photo)} alt="" loading="lazy" onError={() => setFailedPhoto(photo)} />
+      ) : crest && crest !== failedCrest ? (
+        <span className="avatar-crest">
+          <img src={assetUrl(crest)} alt="" loading="lazy" onError={() => setFailedCrest(crest)} />
+          <span>{initials}</span>
+        </span>
+      ) : initials}
     </span>
   );
 }
@@ -74,7 +85,16 @@ export function TeamLogo({
   return <span className={`team-dot ${className}`} style={{ background: team.colors?.[0] ?? "var(--text-3)" }} />;
 }
 
-/** Avatar that knows about team colors and headshots. */
+// Directory and search results carry only a team ID. Use the bundled list of
+// available marks so those views don't request a missing image for each row.
+const crestIds = new Set<string>(__CREST_IDS__);
+
+function playerCrest(teamId: string) {
+  const team = teamById.get(teamId);
+  if (team) return team.logo || undefined;
+  return crestIds.has(teamId) ? `/logos/${teamId.slice(2)}.webp` : undefined;
+}
+
 export function PlayerAvatar({
   player,
   size = 44,
@@ -93,6 +113,7 @@ export function PlayerAvatar({
       radius={radius}
       className={className}
       photo={player.photo}
+      crest={playerCrest(player.teamId)}
     />
   );
 }
@@ -1041,7 +1062,7 @@ export function PlayerCard({ player, team }: { player: Player; team?: Team }) {
   return (
     <Link to={`/player/${player.slug}`} className="pcard">
       <div className="pcard-top">
-        <Avatar name={player.name} size={52} photo={player.photo} />
+        <PlayerAvatar player={player} size={52} />
         <div className="pcard-id">
           <div className="pcard-name">{player.name}</div>
           <div className="pcard-team">
