@@ -4,7 +4,7 @@
 
 **[laxdb.netlify.app](https://laxdb.netlify.app)**
 
-![The LAXDB home page](docs/screenshots/home.png)
+![The LAXDB home page](docs/screenshots/scorebook-home.png)
 
 Lacrosse has no reference site the way hockey has Elite Prospects. A college player's stats live on a
 school athletics page, his summer box season lives on a league stats site running different software, his
@@ -32,7 +32,7 @@ highs, splits by month and result, and opponent-adjusted scoring; teammates rank
 comparable players via a 1–99 similarity score z-scored inside his position group; and a peer rank
 ("2nd of 37 attackmen in points per game"). CSV export and a 1200×630 share card sit on every profile.
 
-![Joey Spallina’s profile and season stats](docs/screenshots/player.png)
+![Joey Spallina’s profile and season stats](docs/screenshots/scorebook-player.png)
 
 **A team** — `/teams`, `/team/:slug`
 Roster and stat leaders, record and conference standing, Elo rating with strength of schedule, recent
@@ -59,7 +59,7 @@ feeds most. `/scores` is the season day by day; `/vs/:a/:b` is the head-to-head 
 programs and every meeting in the feed; `/game/:date/:home/:away` reassembles one game from both sides'
 player logs.
 
-![Stat leaders in dark mode](docs/screenshots/leaders.png)
+![Stat leaders in dark mode](docs/screenshots/scorebook-leaders.png)
 
 **Comparing** — `/compare` puts up to three players side by side with row-scaled bars, and the compare
 tray persists in `localStorage` so the selection follows you between pages. **My roster** keeps players
@@ -67,7 +67,7 @@ in the browser with no account. A ⌘K / Ctrl+K palette reaches every route, and
 tables all mirror into the URL, so every view is a shareable link.
 
 <p align="center">
-  <img src="docs/screenshots/player-mobile.png" width="320" alt="Joey Spallina’s profile on a phone in dark mode">
+  <img src="docs/screenshots/scorebook-player-mobile.png" width="320" alt="Joey Spallina’s profile on a phone in dark mode">
 </p>
 
 The phone layout is a first-class target, not a squeezed desktop: tables become labelled block lists
