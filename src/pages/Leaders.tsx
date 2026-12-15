@@ -1,10 +1,11 @@
 import React, { useMemo, useRef, useState } from "react";
 import { useFlipRows } from "../lib/motion";
-import { Link } from "../lib/app";
+import { Link, useRoute } from "../lib/app";
 import { data, leagueById, loadGames, teamById, teamByName } from "../lib/data";
 import { leaderPlayer, pageSlice, type LeaderRow, type PageSlice } from "../lib/page";
 import { adjustedRate } from "../lib/adjusted";
-import { BlockList, Card, PlayerAvatar, Provenance, Segmented, Term } from "../components/ui";
+import { BlockList, PlayerAvatar, Provenance, Term } from "../components/ui";
+import "@fontsource/barlow-condensed/latin-800.css";
 import type { GameRow, Player } from "../lib/types";
 
 /**
@@ -15,11 +16,15 @@ import type { GameRow, Player } from "../lib/types";
  * and states it on the page.
  */
 
+const positions = { all: "All positions", A: "Attack", M: "Midfield", D: "Defence", G: "Goalie" };
+type Position = keyof typeof positions;
+
 type Cat = {
   key: string;
   label: string;
   value: (r: Row) => number | null;
   format: (n: number) => string;
+  minimum?: string;
   goalie?: boolean;
   asc?: boolean;
 };
@@ -47,14 +52,14 @@ const CATS: Cat[] = [
   { key: "g", label: "Goals", value: (r) => r.g, format: (n) => `${n}` },
   { key: "a", label: "Assists", value: (r) => r.a, format: (n) => `${n}` },
   { key: "ppg", label: "Pts / game", value: (r) => (r.gp ? r.pts / r.gp : null), format: (n) => n.toFixed(2) },
-  { key: "shp", label: "Shooting %", value: (r) => (r.sh >= 15 ? (r.g / r.sh) * 100 : null), format: (n) => `${n.toFixed(1)}%` },
+  { key: "shp", minimum: "15 shots", label: "Shooting %", value: (r) => (r.sh >= 15 ? (r.g / r.sh) * 100 : null), format: (n) => `${n.toFixed(1)}%` },
   { key: "gb", label: "Ground balls", value: (r) => r.gb, format: (n) => `${n}` },
   { key: "ct", label: "Caused turnovers", value: (r) => r.ct, format: (n) => `${n}` },
-  { key: "fop", label: "Faceoff %", value: (r) => (r.foA >= 25 ? (r.foW / r.foA) * 100 : null), format: (n) => `${n.toFixed(1)}%` },
+  { key: "fop", minimum: "25 faceoff attempts", label: "Faceoff %", value: (r) => (r.foA >= 25 ? (r.foW / r.foA) * 100 : null), format: (n) => `${n.toFixed(1)}%` },
   // some feeds publish saves without goals against, which would read as a perfect save %;
   // both halves have to exist before a goalie rate is shown
-  { key: "svp", label: "Save %", value: (r) => (r.sv >= 25 && r.ga >= 10 ? (r.sv / (r.sv + r.ga)) * 100 : null), format: (n) => `${n.toFixed(1)}%`, goalie: true },
-  { key: "gaa", label: "GAA", value: (r) => (r.gp >= 5 && r.ga >= 10 ? r.ga / r.gp : null), format: (n) => n.toFixed(2), goalie: true, asc: true },
+  { key: "svp", minimum: "25 saves and 10 goals against", label: "Save %", value: (r) => (r.sv >= 25 && r.ga >= 10 ? (r.sv / (r.sv + r.ga)) * 100 : null), format: (n) => `${n.toFixed(1)}%`, goalie: true },
+  { key: "gaa", minimum: "10 goals against", label: "GAA", value: (r) => (r.gp >= 5 && r.ga >= 10 ? r.ga / r.gp : null), format: (n) => n.toFixed(2), goalie: true, asc: true },
 ];
 
 /** index each competition-season to 100 = that league's own scoring level */
@@ -113,11 +118,14 @@ export default function Leaders() {
         : data.leagues.filter((l) => data.players.some((p) => p.leagueId === l.id)),
     [remote],
   );
-  const [leagueId, setLeagueId] = useState(leagues[0]?.id ?? "ncaa-d1");
-  const [catKey, setCatKey] = useState("pts");
+  const { query } = useRoute();
+  const [leagueId, setLeagueId] = useState(
+    () => leagues.find((l) => l.id === query.get("league"))?.id ?? first?.league ?? leagues[0]?.id ?? "ncaa-d1",
+  );
+  const [catKey, setCatKey] = useState(() => query.get("stat") ?? "pts");
 
   const seasons = useMemo(() => {
-    if (remote && remote.league === leagueId) return remote.seasons;
+    if (remote) return remote.league === leagueId ? remote.seasons : [];
     const set = new Set<string>();
     for (const p of data.players) {
       if (p.leagueId !== leagueId) continue;
@@ -126,7 +134,7 @@ export default function Leaders() {
     return [...set].sort().reverse();
   }, [leagueId, remote]);
 
-  const [season, setSeason] = useState<string | null>(null);
+  const [season, setSeason] = useState<string | null>(() => query.get("season"));
   // the adjusted board needs each player's game log, which ships separately
   const [games, setGames] = useState<Record<string, GameRow[]> | null>(null);
   React.useEffect(() => {
@@ -137,28 +145,36 @@ export default function Leaders() {
       alive = false;
     };
   }, [first]);
-  const [scope, setScope] = useState<"season" | "career">("season");
-  const [pos, setPos] = useState<"all" | "A" | "M" | "D" | "G">("all");
-  const activeSeason = season && seasons.includes(season) ? season : seasons[0];
+  const [scope, setScope] = useState<"season" | "career">(() => query.get("scope") === "career" ? "career" : "season");
+  const [pos, setPos] = useState<Position>(() => {
+    const value = query.get("pos");
+    return value && Object.hasOwn(positions, value) ? value as Position : "all";
+  });
+  // A new competition supplies its own list of seasons. Omit an unset year so
+  // the server selects the latest instead of querying for an empty season.
+  const changingLeague = remote && remote.league !== leagueId;
+  const activeSeason = season && (changingLeague || seasons.includes(season)) ? season : seasons[0];
+  const pending = !!remote && (remote.league !== leagueId || remote.scope !== scope ||
+    remote.season !== (activeSeason ?? ""));
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   React.useEffect(() => {
-    if (!first) return; // dataset mode: everything is already in memory
-    if (remote && remote.league === leagueId && remote.scope === scope && remote.season === activeSeason) return;
+    setFailed(false);
+    if (!pending) return;
     const ctl = new AbortController();
-    const qs = new URLSearchParams({
-      path: "/leaders",
-      league: leagueId,
-      scope,
-      season: activeSeason ?? "",
-      // the dataset's build stamp is part of the key, so a reload cannot be served from an old cache
-      v: remote?.generated ?? first.generated ?? "",
-    });
+    const qs = new URLSearchParams({ path: "/leaders", league: leagueId, scope, v: first?.generated ?? "" });
+    if (activeSeason) qs.set("season", activeSeason);
     fetch(`/data/page?${qs}`, { signal: ctl.signal, cache: "no-cache" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setRemote(d as LeadersSlice))
-      .catch(() => null);
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Leaderboard unavailable");
+        const next: LeadersSlice = await response.json();
+        if (!ctl.signal.aborted) setRemote(next);
+      })
+      .catch(() => { if (!ctl.signal.aborted) setFailed(true); });
     return () => ctl.abort();
-  }, [leagueId, scope, activeSeason, remote, first]);
+  }, [leagueId, scope, activeSeason, pending, first, retry]);
+
   const rows = useMemo<Row[]>(() => {
     if (remote) {
       return remote.rows.map((r: LeaderRow) => ({
@@ -223,6 +239,23 @@ export default function Leaders() {
   }, [leaguePpg, scope, activeSeason, games, leagueId, remote]);
   const cat = cats.find((c) => c.key === catKey) ?? cats[0];
 
+  React.useEffect(() => {
+    if (pending) return;
+    const url = new URL(window.location.href);
+    const filters = {
+      league: leagueId,
+      scope: scope === "career" ? scope : null,
+      season: scope === "season" ? activeSeason : null,
+      pos: pos === "all" ? null : pos,
+      stat: cat.key === "pts" ? null : cat.key,
+    };
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+  }, [leagueId, scope, activeSeason, pos, cat.key, pending]);
+
   const board = useMemo(() => {
     const inGroup = (position: string) => {
       if (pos === "all") return true;
@@ -244,7 +277,9 @@ export default function Leaders() {
     // A player must have played at least half as many games as the busiest qualifier,
     // so a 2-game cameo cannot sit above a full season.
     const maxGp = Math.max(...values.map((x) => x.r.gp));
-    const minGames = cat.goalie ? Math.max(4, Math.ceil(maxGp * 0.4)) : Math.max(5, Math.ceil(maxGp * 0.5));
+    const minGames = cat.goalie
+      ? Math.max(cat.key === "gaa" ? 5 : 4, Math.ceil(maxGp * 0.4))
+      : Math.max(5, Math.ceil(maxGp * 0.5));
     const list = values
       .filter((x) => x.r.gp >= minGames)
       .sort((a, b) => (cat.asc ? a.v - b.v : b.v - a.v))
@@ -274,28 +309,24 @@ export default function Leaders() {
     return cells;
   };
 
-  return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">Leaders</div>
-          <h1>Stat leaders</h1>
-          <p className="muted">
-            {league?.name}
-            {scope === "career" ? " · career" : activeSeason ? ` · ${activeSeason}` : ""}
-            {board.minGames ? ` · minimum ${board.minGames} games played to qualify` : ""}
-            {cat.key === "idx" && leaguePpg
-              ? ` · 100 = this competition's ${leaguePpg.toFixed(2)} points per game`
-              : ""}
-            {cat.key === "adj"
-              ? " · each game weighted by the opponent's Elo (1500 baseline), then averaged"
-              : ""}
-            <Provenance feed="the league's own published statistics" />
-          </p>
-        </div>
-      </div>
+  const period = scope === "career"
+    ? `Career${seasons.length ? ` · ${seasons[seasons.length - 1]}–${seasons[0]}` : ""}`
+    : activeSeason ?? "No seasons";
+  const reset = () => {
+    setLeagueId(first?.league ?? leagues[0]?.id ?? "ncaa-d1");
+    setSeason(null);
+    setScope("season");
+    setPos("all");
+    setCatKey("pts");
+  };
 
-      <Card>
+  return (
+    <div className="page scorebook">
+      <div className="leaders-title">
+        <h1>Stat leaders</h1>
+        <button onClick={reset}>Reset filters</button>
+      </div>
+      <div className="leaders-filters">
         <div className="leaders-controls">
           <label className="field">
             <span className="field-label">Competition</span>
@@ -322,18 +353,19 @@ export default function Leaders() {
               value={scope}
               onChange={(e) => setScope(e.target.value as "season" | "career")}
             >
-              <option value="season">Single season</option>
-              <option value="career">Career (all seasons held)</option>
+              <option value="season">Season</option>
+              <option value="career">Career</option>
             </select>
           </label>
           <label className="field">
             <span className="field-label">Season</span>
             <select
               className="input"
-              value={activeSeason ?? ""}
+              value={scope === "career" ? "" : activeSeason ?? ""}
               onChange={(e) => setSeason(e.target.value)}
-              disabled={scope === "career"}
+              disabled={scope === "career" || !seasons.length}
             >
+              {scope === "career" && <option value="">All years</option>}
               {seasons.map((s) => (
                 <option key={s} value={s}>
                   {s}
@@ -341,86 +373,115 @@ export default function Leaders() {
               ))}
             </select>
           </label>
+          <label className="field">
+            <span className="field-label">Position</span>
+            <select className="input" value={pos} onChange={(e) => setPos(e.target.value as Position)}>
+              {Object.entries(positions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          <label className="field leaders-stat-select">
+            <span className="field-label">Stat</span>
+            <select className="input" value={cat.key} onChange={(e) => setCatKey(e.target.value)}>
+              {cats.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+            </select>
+          </label>
         </div>
-        <div className="leaders-tabs">
-          <Segmented
-            ariaLabel="Position"
-            value={pos}
-            onChange={setPos}
-            options={[
-              { value: "all", label: "All positions" },
-              { value: "A", label: "Attack" },
-              { value: "M", label: "Midfield" },
-              { value: "D", label: "Defence" },
-              { value: "G", label: "Goalie" },
-            ]}
-          />
-          <Segmented
-            ariaLabel="Stat"
-            value={catKey}
-            onChange={setCatKey}
-            options={cats.map((c) => ({ value: c.key, label: c.label }))}
-          />
+        <div className="leaders-tabs" role="group" aria-label="Stat">
+          {cats.map((c) => (
+            <button key={c.key} aria-pressed={cat.key === c.key} onClick={() => setCatKey(c.key)}>
+              {c.label}
+            </button>
+          ))}
         </div>
-      </Card>
-
-      <Card padded={false} className="standings-card">
-        <BlockList
-          motionKey={motionKey}
-          rows={board.list.map(({ r, v }, i) => ({
-            key: r.player.id,
-            rank: i + 1,
-            primary: (
-              <Link to={`/player/${r.player.slug}`} className="cell-player">
-                <PlayerAvatar player={r.player} size={26} />
-                <span className="cell-name">{r.player.name}</span>
-              </Link>
-            ),
-            meta: linkTeam(r.team),
-            cells: rowCells(r, v).map((c) => ({ label: <Term k={c.k} />, value: c.value, strong: c.strong })),
-          }))}
-        />
-        <div className="table-scroll hide-sm">
-          <table className="data-table leaders-table">
-            <thead>
-              <tr>
-                <th className="c">#</th>
-                <th>Player</th>
-                <th>Team</th>
-                {headKeys.map((k) => (
-                  <th key={k} className="r">
-                    <Term k={k} />
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody ref={body}>
-              {board.list.map(({ r, v }, i) => (
-                <tr key={r.player.id} data-k={r.player.id}>
-                  <td className="c num muted">{i + 1}</td>
-                  <td>
-                    <Link to={`/player/${r.player.slug}`} className="leader-cell">
-                      <PlayerAvatar player={r.player} size={26} />
-                      <span>{r.player.name}</span>
-                    </Link>
-                  </td>
-                  <td className="muted small">{linkTeam(r.team)}</td>
-                  {rowCells(r, v).map((c) => (
-                    <td key={c.k} className={`r num${c.strong ? " strong" : ""}`}>
-                      {c.value}
-                    </td>
+      </div>
+      {pending ? (
+        <div className="leaders-status" role="status">
+          {failed ? <>Couldn’t load these standings. <button onClick={() => setRetry((n) => n + 1)}>Retry</button></> : "Loading leaders…"}
+        </div>
+      ) : (
+        <section className="leaders-results" aria-label="Rankings">
+          <div className="leaders-summary" role="status">
+            <h2>{league?.name} · {period}</h2>
+            <p>
+              <span className="sr-only">{cat.label} · {positions[pos]} · </span>
+              {board.minGames ? `Minimum ${board.minGames} games` : "No qualifiers"}
+              {cat.minimum && ` · Minimum ${cat.minimum}`}
+              {cat.key === "shp" && board.list.some(({ v }) => v > 100) &&
+                " · Some records report more goals than shots. Percentages above 100% are unreliable."}
+              {cat.key === "idx" && leaguePpg ? ` · 100 = this competition’s ${leaguePpg.toFixed(2)} points per game` : ""}
+              {cat.key === "adj" && " · Each game weighted by the opponent’s Elo (1500 baseline), then averaged"}
+              <Provenance feed="Published league statistics" />
+            </p>
+          </div>
+          <BlockList
+            motionKey={motionKey}
+            rows={board.list.map(({ r, v }, i) => ({
+              key: r.player.id,
+              rank: i + 1,
+              primary: (
+                <Link to={`/player/${r.player.slug}`} className="cell-player">
+                  <PlayerAvatar player={r.player} size={30} radius={6} />
+                  <span className="cell-name">{r.player.name}</span>
+                </Link>
+              ),
+              meta: linkTeam(r.team),
+              cells: rowCells(r, v).map((c) => ({ label: <Term k={c.k} />, value: c.value, strong: c.strong })),
+            }))}
+          />
+          <div className="leaders-desktop">
+            <table className="data-table leaders-table">
+              <caption className="sr-only">{cat.label} leaders · {league?.name} · {period} · {positions[pos]}</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="c" aria-label="Rank">#</th>
+                  <th scope="col">Player</th>
+                  <th scope="col">Team</th>
+                  {headKeys.map((k) => (
+                    <th
+                      scope="col"
+                      key={k}
+                      className={k === catTerm ? "r strong" : "r"}
+                      aria-sort={k === catTerm ? (cat.asc ? "ascending" : "descending") : undefined}
+                    >
+                      {k === catTerm && (
+                        <svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true">
+                          <path d="M5 1v9m-4-4 4 4 4-4" transform={cat.asc ? "rotate(180 5 6)" : undefined}
+                            stroke="currentColor" strokeWidth="1.5" fill="none" />
+                        </svg>
+                      )}
+                      <Term k={k} />
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {!board.list.length ? (
-          <p className="muted small" style={{ padding: 18 }}>
-            No qualified players for this category yet.
-          </p>
-        ) : null}
-      </Card>
+              </thead>
+              <tbody ref={body}>
+                {board.list.map(({ r, v }, i) => (
+                  <tr key={r.player.id} data-k={r.player.id}>
+                    <td className="c num muted">{i + 1}</td>
+                    <td>
+                      <Link to={`/player/${r.player.slug}`} className="leader-cell">
+                        <PlayerAvatar player={r.player} size={30} radius={6} />
+                        <span>{r.player.name}</span>
+                      </Link>
+                    </td>
+                    <td className="muted small">{linkTeam(r.team)}</td>
+                    {rowCells(r, v).map((c) => (
+                      <td key={c.k} className={`r num${c.strong ? " strong" : ""}`}>
+                        {c.value}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!board.list.length ? (
+            <p className="leaders-status">
+              No players qualify for these filters. <button onClick={reset}>Clear filters</button>
+            </p>
+          ) : null}
+        </section>
+      )}
     </div>
   );
 }

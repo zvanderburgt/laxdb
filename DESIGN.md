@@ -138,6 +138,8 @@ components:
 
 # Design System: LAXDB
 
+> This document describes the current implementation. For new pages, follow the [Scorebook style guide](docs/scorebook.md) and [rollout plan](docs/frontend-redesign.md).
+
 ## Overview
 
 **Creative North Star: "The Scouting Desk"**

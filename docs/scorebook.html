@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LAXDB · Scorebook style specimen</title>
+<style>
+:root{--nav-bg:#092137;--ball:#ffd43b;--bg:#f4f6f5;--card:#fff;--text:#102538;--text-2:#485e6b;--hairline:#cfd9dc;--accent:#006451;--accent-soft:#ddf4eb;--accent-fill:#006451}
+[data-theme=dark]{--bg:#091522;--card:#102437;--text:#f3f7fa;--text-2:#b4c7d4;--hairline:#395064;--accent:#67e4be;--accent-soft:#163d3b;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:var(--nav-bg);color:white}
+.wrap{max-width:960px;margin:auto;padding:0 24px}
+header .wrap,.identity,.stats{display:flex;align-items:center}
+header .wrap{height:56px;gap:8px}
+svg{color:var(--ball);width:32px}
+strong,h1{font-family:"Barlow Condensed","Arial Narrow","DejaVu Sans Condensed",system-ui,sans-serif;font-weight:800}
+strong{font-size:24px;letter-spacing:-.04em}
+button{margin-left:auto;border:1px solid var(--ball);border-radius:4px;background:transparent;color:white;font:600 14px system-ui;min-height:44px;padding:0 12px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:var(--ball);color:var(--nav-bg)}
+button:focus-visible{outline:2px solid var(--ball);outline-offset:3px}
+p,h1,h2,dl,dd{margin:0}
+p,dt,caption{color:var(--text-2)}
+.identity{gap:16px;margin:32px 0 24px}
+img{width:96px;height:108px;object-fit:cover;object-position:top;background:white;border-radius:6px}
+h1{font-size:48px;line-height:1.08;letter-spacing:-.03em}
+.label,dt,thead{font-size:12px;line-height:16px;text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+.label{color:var(--accent);margin-bottom:4px}
+.stats{border-block:1px solid var(--hairline);padding:16px 0;gap:12px;flex-wrap:wrap}
+.stats>div{flex:1}
+.stats>div:first-child{flex:2}
+dd{font-size:32px;line-height:36px;font-weight:700}
+dd small{font-size:16px}
+h2{margin:32px 0 4px;font-size:20px;line-height:26px}
+table{border-collapse:collapse;width:100%;background:var(--card);border-top:2px solid var(--text);font-size:14px}
+caption{text-align:left;padding-bottom:12px;font-size:14px}
+td,th{height:44px;text-align:right;padding:0 12px;border-bottom:1px solid var(--hairline)}
+tr>:first-child{text-align:left}
+tr>:last-child{background:var(--accent-soft);color:var(--accent);font-weight:700}
+tfoot{border-top:2px solid var(--text);font-weight:700}
+.note{font-size:13px;margin-top:8px}
+aside{margin:32px 0;border-top:1px solid var(--hairline);padding-top:16px}
+aside p{font-size:14px;max-width:70ch}
+@media(max-width:640px){
+.wrap{padding:0 16px}.identity{gap:12px;margin:24px 0 16px}img{width:60px;height:76px}
+h1{font-size:36px;line-height:40px}.identity p{font-size:14px}.identity .label{font-size:12px}
+.stats{display:grid;grid-template-columns:1fr 1fr}dd{font-size:26px;line-height:32px}
+td,th{padding:0 5px}thead{letter-spacing:0}}
+</style>
+<header><div class="wrap">
+<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+<circle cx="16" cy="16" r="14"/><path d="M2 18h28M10 18V9h12v9"/></svg>
+<strong>LAXDB</strong>
+<button type="button" aria-pressed="false">Dark theme</button>
+</div></header>
+<main class="wrap">
+<div class="identity">
+<img src="../public/players/ncaa/p-ncaa-nate-kabiri-princeton-.webp" alt="">
+<div><p class="label">NCAA Division I</p><h1>Nate Kabiri</h1><p>Princeton · Attack · #2</p></div>
+</div>
+<dl class="stats">
+<div><dt>2026 regular season</dt><dd>87 <small>points</small></dd></div>
+<div><dt>Games</dt><dd>19</dd></div>
+<div><dt>Goals</dt><dd>39</dd></div>
+<div><dt>Assists</dt><dd>48</dd></div>
+</dl>
+<h2>Scoring by season</h2>
+<table>
+<caption>Princeton · Regular season · 2024–2026</caption>
+<thead><tr><th scope="col">Season</th><th scope="col">GP</th><th scope="col">G</th><th scope="col">AST</th><th scope="col">PTS</th></tr></thead>
+<tbody>
+<tr><th scope="row">2026</th><td>19</td><td>39</td><td>48</td><td>87</td></tr>
+<tr><th scope="row">2025</th><td>17</td><td>32</td><td>29</td><td>61</td></tr>
+<tr><th scope="row">2024</th><td>16</td><td>32</td><td>25</td><td>57</td></tr>
+</tbody>
+<tfoot><tr><th scope="row">Total</th><td>52</td><td>103</td><td>102</td><td>205</td></tr></tfoot>
+</table>
+<p class="note">GP = games played · G = goals · AST = assists · PTS = points</p>
+<p class="note">Source · LAXDB dataset, 11 December 2026. Totals cover the three seasons shown.</p>
+<aside><p class="label">Style guide · Player record</p>
+<p>The crease and goal line identify LAXDB. The portrait and name identify the player. A single tinted column lets you follow points down the page. Switch themes above or narrow the window to check the layout.</p></aside>
+</main>
+<script>
+const toggle = document.querySelector('button');
+function setTheme(dark) {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  toggle.setAttribute('aria-pressed', String(dark));
+}
+setTheme(matchMedia('(prefers-color-scheme: dark)').matches);
+toggle.addEventListener('click', () => setTheme(toggle.getAttribute('aria-pressed') !== 'true'));
+</script>
+</html>

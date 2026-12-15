@@ -2165,13 +2165,7 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
 
 .moves-list--wide { padding: 6px 20px 16px; }
 
-/* leaders */
-.leaders-controls { display: flex; gap: 16px; flex-wrap: wrap; }
-.leaders-controls .field { display: grid; gap: 6px; min-width: 180px; }
 .field-label { font-size: 10px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-3); font-weight: 600; }
-.leaders-tabs { margin-top: 16px; }
-.leaders-tabs .segmented { flex-wrap: wrap; overflow: visible; max-width: 100%; }
-.leader-cell { display: inline-flex; align-items: center; gap: 8px; }
 
 /* peer ranks */
 .peer-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
@@ -2268,9 +2262,6 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
 .game-grid > .card + .card,
 .conf-grid > .card + .card { margin-top: 0; }
 
-/* the two leader pill rows were stacking flush against each other */
-.leaders-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-
 /* table text should start on the same line as the card title above it */
 .standings-card .data-table th:first-child,
 .standings-card .data-table td:first-child { padding-left: 20px; }
@@ -2315,13 +2306,6 @@ th.sortable .sort-caret { margin-left: 4px; font-size: 10px; opacity: 0.7; }
 /* the tab strip needs the same centred column as the content it sits above, and the
    same 16px the body puts below it — measured flush against the hero border (0px) */
 .profile-bar { max-width: var(--maxw); margin: 16px auto 0; }
-
-/* the 180px min-width on filter fields pushed 2px past a 360px viewport */
-@media (max-width: 700px) {
-  .leaders-controls { gap: 8px; }
-  .leaders-controls .field { min-width: 0; flex: 1 1 100%; }
-  .leaders-controls .input { width: 100%; max-width: none; }
-}
 
 /* the header kept a 24px gutter while body content dropped to 16px on phones */
 @media (max-width: 640px) {
@@ -2986,9 +2970,6 @@ a.vs-team:hover { color: var(--accent); }
 /* the vertical team rail on a league page must not become a sideways scroller because
    of its hover bleed */
 .rail-teams { overflow-x: hidden; }
-/* the leaders board is eight columns; at 700px the card is 620 and the table needed 647,
-   so the same tighter padding the leaderboard uses buys the last 60px */
-.leaders-table th, .leaders-table td { padding-inline: 7px; }
 /* the conference blocks sit two-up in a 320px column; a long club name widened the table
    past the card and the card clipped it. The name truncates instead. */
 .conf-block .data-table { table-layout: fixed; width: 100%; }

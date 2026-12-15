@@ -7,6 +7,7 @@ import { fingerprint, readEntry, readSeed, writeEntry } from "./lib/cache";
 import { installPrefetch, warmOnIdle } from "./lib/prefetch";
 import { AppSkeleton, LoadError } from "./components/ui";
 import "./styles.css";
+import "./scorebook.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 

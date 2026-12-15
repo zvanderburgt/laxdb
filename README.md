@@ -152,6 +152,12 @@ Stated plainly, because the site states it plainly too:
 
 ## Design
 
+For new pages use the [Scorebook style guide](docs/scorebook.md). See the [player specimen](docs/scorebook.html) and [frontend review and rollout plan](docs/frontend-redesign.md).
+
+The [Leaders page](src/pages/Leaders.tsx) is the first implementation. Its [Scorebook CSS](src/scorebook.css) scopes the new look to the board and its navigation.
+
+### Existing styles on other pages
+
 One accent (`#0071e3` / `#0a84ff`), a system type stack, hairline borders, frosted chrome, 20–26px radii,
 one elevation level per surface, tabular numerals, and motion in 120/200/320/560ms steps that honours
 `prefers-reduced-motion`. Team colours appear only as identity washes and crest badges, and they are
