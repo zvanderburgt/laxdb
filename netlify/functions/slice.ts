@@ -90,52 +90,91 @@ async function bySlugs(
 const asSeason = (r: any) => ({ ...r, season: String(r.season) });
 
 async function slice(slug: string) {
-  const [row] = await rows<any>(`players?slug=eq.${encodeURIComponent(slug)}&select=*`);
+  const enc = encodeURIComponent(slug);
+  const [row] = await rows<any>(`players?slug=eq.${enc}&select=*&limit=1`);
   if (!row) return null;
 
-  const seasonRows = (
-    await rows<any>(
-      // ordered by the dataset's own index: `currentSeason()` means the *last* row, not the newest, and
-      // without an order Postgres may hand them back differently for the same player
-      `seasons?playerSlug=eq.${encodeURIComponent(slug)}&select=*&order=ord`,
-    )
-  ).map(asSeason);
+  const peerCodes = peerGroupOf(row.position);
+  const group = groupOf(row.position);
+
+  // Every read that only needs the player's identity runs in parallel.
+  const [
+    rawSeasonRows,
+    teams,
+    leagues,
+    history,
+    selfCareer,
+    leagueCareer,
+    pool,
+    metaSnap,
+    games,
+  ] = await Promise.all([
+    // ordered by the dataset's own index: `currentSeason()` means the *last* row, not the newest, and
+    // without an order Postgres may hand them back differently for the same player
+    rows<any>(`seasons?playerSlug=eq.${enc}&select=*&order=ord`),
+    rows<Team>("teams?select=*"),
+    rows<League>("leagues?select=*"),
+    rows<{ body: unknown }>("snapshots?key=eq.history&select=body&limit=1"),
+    rows<any>(`player_career?slug=eq.${enc}&select=*&limit=1`),
+    rows<any>(
+      `player_career?leagueId=eq.${encodeURIComponent(row.leagueId)}` +
+        `&position=in.(${peerCodes.map(encodeURIComponent).join(",")})&select=*&order=slug`,
+    ),
+    /* similarity — the position group's career sums, materialised by the loader into one snapshot:
+     * the same rows this used to page through 17 requests at a time. */
+    rows<any>(`snapshots?key=eq.${encodeURIComponent(`pool:career:${group}`)}&select=body&limit=1`),
+    rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
+    // the player's own game log, which used to be a 3.5 MB file fetched by every page
+    rows<any>(
+      `player_games?playerSlug=eq.${enc}&select=date,opponent,result,g,a,gb,ct,sv,ga,foW,foA&order=ord`,
+    ),
+  ]);
+
+  const seasonRows = rawSeasonRows.map(asSeason);
   const player = { ...row, seasons: seasonRows } as unknown as Player;
+  const meta = metaSnap[0]?.body ?? null;
 
   // numeric, or "2026" and "2025" compare as text and the newest season is whichever row came first
   const latest = [...seasonRows].map((s) => s.season).sort((a, b) => Number(b) - Number(a))[0];
 
-  const [teams, leagues, history, selfCareer] = await Promise.all([
-    rows<Team>("teams?select=*"),
-    rows<League>("leagues?select=*"),
-    rows<{ body: unknown }>("snapshots?key=eq.history&select=body"),
-    rows<any>(`player_career?slug=eq.${encodeURIComponent(slug)}&select=*`),
+  /* peers and teammates both depend on `seasonRows`, so run them in parallel with each other. */
+  const pairs = seasonRows.map((s) => ({ teamId: s.teamId, season: s.season }));
+
+  const [leagueSeasonRows, mateCareer, totalPlayers, span] = await Promise.all([
+    latest !== undefined
+      ? bySlugs(
+          "seasons",
+          "playerSlug",
+          "playerSlug,season,teamId,leagueId,type,gp,g,sv,ga,pts",
+          leagueCareer.map((c) => c.slug),
+          `&season=eq.${latest}&order=playerSlug,ord`,
+        ).then((list) => list.map(asSeason))
+      : Promise.resolve([]),
+    (async () => {
+      // one round trip per club-season, all in flight together: thirteen in series cost more than
+      // the rest of this handler put together
+      const rosters = await Promise.all(
+        pairs.map((p) =>
+          rows<any>(
+            `seasons?teamId=eq.${encodeURIComponent(p.teamId)}&season=eq.${p.season}` +
+              `&select=playerSlug`,
+          ),
+        ),
+      );
+      const mateSlugs = new Set<string>();
+      for (const roster of rosters) {
+        for (const r of roster) if (r.playerSlug !== slug) mateSlugs.add(r.playerSlug);
+      }
+      return mateSlugs.size ? bySlugs("player_career", "slug", "*", [...mateSlugs]) : [];
+    })(),
+    typeof meta?.playerCount === "number" ? Promise.resolve(meta.playerCount) : count("players"),
+    Array.isArray(meta?.span) && meta.span.length === 2
+      ? Promise.resolve([String(meta.span[0]), String(meta.span[1])] as [string, string])
+      : rows<{ lo: number; hi: number }>("season_span?select=*").then(
+          (s) => (s[0] ? [String(s[0].lo), String(s[0].hi)] : ["", ""]) as [string, string],
+        ),
   ]);
 
-  /* peers — one league, one position group, the season being shown. The season rows are what
-   * `peerRanks` scores, so they come from `seasons`; identity comes from the career view.
-   *
-   * Two things this must not do: spell every slug of the league into one `in.()` list (Division I is
-   * 6,949 players — a 95 KB URL, and the Data API answers 414, which is what broke every large
-   * competition's player page), and narrow the season rows to this league (a peer is scored on the
-   * *first* row he has for that season, which can be a summer box season the browser also sees).
-   *
-   * So: ask the career view for the position group only — the pool `peerRanks` filters to anyway — and
-   * fetch those players' season rows in batches. */
-  const peerCodes = peerGroupOf(player.position);
-  const leagueCareer = await rows<any>(
-    `player_career?leagueId=eq.${encodeURIComponent(player.leagueId)}` +
-      `&position=in.(${peerCodes.map(encodeURIComponent).join(",")})&select=*&order=slug`,
-  );
-  const leagueSeasonRows = (
-    await bySlugs(
-      "seasons",
-      "playerSlug",
-      "playerSlug,season,teamId,leagueId,type,gp,g,sv,ga,pts",
-      leagueCareer.map((c) => c.slug),
-      `&season=eq.${latest}&order=playerSlug,ord`,
-    )
-  ).map(asSeason);
   // first row per player wins: that is what the client's `.find()` does for a split season
   const seasonBySlug = new Map<string, any>();
   for (const s of leagueSeasonRows) if (!seasonBySlug.has(s.playerSlug)) seasonBySlug.set(s.playerSlug, s);
@@ -146,33 +185,10 @@ async function slice(slug: string) {
     peerPool.push({ ...mini(c), seasons: [s as unknown as SeasonRow] } as Player);
   }
 
-  /* similarity — the position group's career sums, materialised by the loader into one snapshot:
-   * the same rows this used to page through 17 requests at a time. */
-  const group = groupOf(player.position);
-  const pool = await rows<any>(`snapshots?key=eq.${encodeURIComponent(`pool:career:${group}`)}&select=body`);
   const groupPool = ((pool[0]?.body as any[]) ?? []).map(mini);
   // the player himself must be scored against the same career sums the pool uses
   const self = selfCareer[0] ? mini(selfCareer[0]) : player;
 
-  /* teammates — every roster he shared a club-season with, newest clubs first. */
-  const pairs = seasonRows.map((s) => ({ teamId: s.teamId, season: s.season }));
-  const mateSlugs = new Set<string>();
-  // one round trip per club-season, all in flight together: thirteen in series cost more than the
-  // rest of this handler put together
-  const rosters = await Promise.all(
-    pairs.map((p) =>
-      rows<any>(
-        `seasons?teamId=eq.${encodeURIComponent(p.teamId)}&season=eq.${p.season}` +
-          `&select=playerSlug`,
-      ),
-    ),
-  );
-  for (const roster of rosters) {
-    for (const r of roster) if (r.playerSlug !== slug) mateSlugs.add(r.playerSlug);
-  }
-  const mateCareer = mateSlugs.size
-    ? await bySlugs("player_career", "slug", "*", [...mateSlugs])
-    : [];
   // every mate, not a capped sample: the page prints the count in its heading
   const mates = mateCareer
     .map(mini)
@@ -181,18 +197,11 @@ async function slice(slug: string) {
   const similar: Similar[] = similarTo(self, 6, groupPool);
   const peers = peerRanks(player, peerPool);
 
-  // the footer and the head quote the dataset's own stamp and totals, not the moment of this request
-  const [metaSnap, span] = await Promise.all([
-    rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
-    rows<{ lo: number; hi: number }>("season_span?select=*"),
-  ]);
-  const totalPlayers = await count("players");
-
   return {
-    generated: metaSnap[0]?.body?.generated ?? new Date().toISOString(),
-    meta: metaSnap[0]?.body ?? null,
+    generated: meta?.generated ?? new Date().toISOString(),
+    meta,
     playerCount: totalPlayers,
-    span: span[0] ? [String(span[0].lo), String(span[0].hi)] : ["", ""],
+    span,
     player,
     peers,
     similar,
@@ -200,10 +209,7 @@ async function slice(slug: string) {
     teams,
     leagues,
     history: history[0]?.body ?? null,
-    // the player's own game log, which used to be a 3.5 MB file fetched by every page
-    games: await rows<any>(
-      `player_games?playerSlug=eq.${encodeURIComponent(player.slug)}&select=date,opponent,result,g,a,gb,ct,sv,ga,foW,foA&order=ord`,
-    ),
+    games,
     counts: {
       peerPool: peerPool.length,
       groupPool: groupPool.length,

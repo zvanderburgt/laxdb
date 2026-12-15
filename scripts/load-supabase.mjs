@@ -143,10 +143,27 @@ assertCoverage("teams", data.teams, TABLES.teams);
 assertCoverage("players", data.players, TABLES.players, ["seasons", "sourceIdentities", "identityMembers"]);
 assertCoverage("seasons", data.players.flatMap((p) => p.seasons ?? []), TABLES.seasons);
 
+let minSeason = Infinity;
+let maxSeason = -Infinity;
+for (const s of seasons) {
+  if (typeof s.season === "number") {
+    if (s.season < minSeason) minSeason = s.season;
+    if (s.season > maxSeason) maxSeason = s.season;
+  }
+}
+
 const snapshots = [
   { key: "history", body: data.history },
-  // the page heads quote the dataset's own build stamp, so it has to travel with the data
-  { key: "meta", body: data.meta },
+  // the page heads quote the dataset's own build stamp and totals, so they travel with the meta snapshot
+  {
+    key: "meta",
+    body: {
+      ...data.meta,
+      playerCount: players.length,
+      seasonCount: seasons.length,
+      span: Number.isFinite(minSeason) ? [String(minSeason), String(maxSeason)] : ["", ""],
+    },
+  },
 ];
 
 /* --------------------------- opponent-adjusted ---------------------------- */
@@ -433,6 +450,48 @@ async function verifyAndBuildPools() {
   console.log(`  ${orphanPass ? "ok  " : "FAIL"} orphans    ${seasons_without_player}`);
 
   if (!ok) throw new Error("Row counts, point totals or player references failed verification");
+
+  /* ------------------------- materialised views ----------------------------- */
+  /* Refresh the heavy derived views inside the same transaction so readers never wait on
+   * multi-second aggregations over 26k players and 53k season rows. */
+  const matviews = ["player_list", "team_totals", "league_leaderboard", "team_roster", "player_lookup"];
+  const mvStart = Date.now();
+  for (const mv of matviews) {
+    await client.query(`refresh materialized view public."${mv}"`);
+    await client.query(`analyze public."${mv}"`);
+  }
+  console.log(`matviews: ${matviews.join(", ")} (${((Date.now() - mvStart) / 1000).toFixed(1)}s)`);
+
+  /* Facets for /data/players so filtered SQL pages never need to scan all 26k rows for dropdowns. */
+  const { rows: facetRows } = await client.query(
+    'select "leagueId", "position", "classYear", "state" from public.player_list',
+  );
+  const yearsSet = new Set();
+  const statesSet = new Set();
+  const positionsByLeague = { all: new Set() };
+  for (const r of facetRows) {
+    if (r.classYear) yearsSet.add(r.classYear);
+    if (r.state) statesSet.add(r.state);
+    if (r.position) {
+      positionsByLeague.all.add(r.position);
+      if (r.leagueId) {
+        (positionsByLeague[r.leagueId] ??= new Set()).add(r.position);
+      }
+    }
+  }
+  const facetsBody = {
+    universe: facetRows.length,
+    years: [...yearsSet].sort((a, b) => Number(b) - Number(a)),
+    states: [...statesSet].sort(),
+    positionsByLeague: Object.fromEntries(
+      Object.entries(positionsByLeague).map(([k, v]) => [k, [...v]]),
+    ),
+  };
+  await client.query(
+    `insert into public.snapshots ("key", "body") values ('player_list_facets', $1::jsonb)
+     on conflict ("key") do update set "body" = excluded."body"`,
+    [JSON.stringify(facetsBody)],
+  );
 
   /* ------------------------- materialised pools ----------------------------- */
   /* The player route used to rebuild the similarity pool per request: 17k rows, 17 paginated reads at

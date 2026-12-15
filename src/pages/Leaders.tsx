@@ -164,7 +164,7 @@ export default function Leaders() {
     const ctl = new AbortController();
     const qs = new URLSearchParams({ path: "/leaders", league: leagueId, scope, v: first?.generated ?? "" });
     if (activeSeason) qs.set("season", activeSeason);
-    fetch(`/data/page?${qs}`, { signal: ctl.signal, cache: "no-cache" })
+    fetch(`/data/page?${qs}`, { signal: ctl.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error("Leaderboard unavailable");
         const next: LeadersSlice = await response.json();

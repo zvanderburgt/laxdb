@@ -86,11 +86,9 @@ async function dataFetch(path: string, headers: Record<string, string>): Promise
   throw lastError ?? new Error(`supabase request failed: ${path}`);
 }
 const cache = new Map<string, { at: number; rows: any[] }>();
+const inflight = new Map<string, Promise<any[]>>();
 
-export async function rows<T = any>(path: string): Promise<T[]> {
-  const hit = cache.get(path);
-  if (hit && Date.now() - hit.at < CACHE_TTL) return hit.rows as T[];
-
+async function fetchRows<T = any>(path: string): Promise<T[]> {
   const sep = path.includes("?") ? "&" : "?";
 
   // A caller that names a limit wants that many rows, not the table.
@@ -118,24 +116,26 @@ export async function rows<T = any>(path: string): Promise<T[]> {
     return out;
   }
 
-  const head = await dataFetch(`${path}${sep}limit=1`, {
+  // Fetch the first full page and the exact count in one round trip. Most reads fit inside 1000
+  // rows and finish here without a second request; larger sets page the remainder in parallel.
+  const first = await dataFetch(`${path}${sep}limit=${PAGE}&offset=0`, {
     accept: "application/json",
     prefer: "count=exact",
   });
-  if (!head.ok) {
-    throw new Error(`supabase ${head.status} on ${path}: ${(await head.text()).slice(0, 200)}`);
+  if (!first.ok) {
+    throw new Error(`supabase ${first.status} on ${path}: ${(await first.text()).slice(0, 200)}`);
   }
-  const total = Number((head.headers.get("content-range") ?? "0-0/0").split("/")[1] ?? 0);
-  if (total <= 1) {
-    const only = (await head.json()) as T[];
-    cache.set(path, { at: Date.now(), rows: only as any[] });
-    return only;
+  const total = Number((first.headers.get("content-range") ?? "0-0/0").split("/")[1] ?? 0);
+  const firstPage = (await first.json()) as T[];
+  if (firstPage.length < PAGE || total <= firstPage.length) {
+    cache.set(path, { at: Date.now(), rows: firstPage as any[] });
+    return firstPage;
   }
 
   const offsets: number[] = [];
-  for (let o = 0; o < total; o += PAGE) offsets.push(o);
+  for (let o = PAGE; o < total; o += PAGE) offsets.push(o);
 
-  const out: T[] = [];
+  const out: T[] = [...firstPage];
   const WAVE = 8;
   for (let i = 0; i < offsets.length; i += WAVE) {
     const wave = offsets.slice(i, i + WAVE);
@@ -157,6 +157,41 @@ export async function rows<T = any>(path: string): Promise<T[]> {
   return out;
 }
 
+export async function rows<T = any>(path: string): Promise<T[]> {
+  const hit = cache.get(path);
+  if (hit && Date.now() - hit.at < CACHE_TTL) return hit.rows as T[];
+
+  const pending = inflight.get(path);
+  if (pending) return pending as Promise<T[]>;
+
+  const run = fetchRows<T>(path).finally(() => {
+    inflight.delete(path);
+  });
+  inflight.set(path, run);
+  return run;
+}
+
+/**
+ * One bounded page plus the exact total matching row count, in a single PostgREST request.
+ * Used by `/data/players` so SQL can filter, sort and slice 150 rows without reading all 26k.
+ */
+export async function pageWithCount<T = any>(
+  path: string,
+  limit: number,
+  offset = 0,
+): Promise<{ rows: T[]; total: number }> {
+  const sep = path.includes("?") ? "&" : "?";
+  const res = await dataFetch(`${path}${sep}limit=${limit}&offset=${offset}`, {
+    accept: "application/json",
+    prefer: "count=exact",
+  });
+  if (!res.ok) {
+    throw new Error(`supabase ${res.status} on ${path}: ${(await res.text()).slice(0, 200)}`);
+  }
+  const total = Number((res.headers.get("content-range") ?? "0-0/0").split("/")[1] ?? 0);
+  return { rows: (await res.json()) as T[], total };
+}
+
 /**
  * One call to the Data API, for callers that need writes (the CMS store). Reads go through `rows()`
  * so they keep the pagination and the cache; this is the raw path.
@@ -174,30 +209,48 @@ export async function pgFetch(path: string, init: RequestInit = {}): Promise<Res
   });
 }
 
+const countCache = new Map<string, { at: number; n: number }>();
+const countInflight = new Map<string, Promise<number>>();
+
 /** How many rows match, without transferring them: PostgREST reports it in Content-Range. */
 export async function count(path: string): Promise<number> {
-  const sep = path.includes("?") ? "&" : "?";
-  const res = await dataFetch(`${path}${sep}limit=1`, {
-    accept: "application/json",
-    prefer: "count=exact",
+  const hit = countCache.get(path);
+  if (hit && Date.now() - hit.at < CACHE_TTL) return hit.n;
+
+  const pending = countInflight.get(path);
+  if (pending) return pending;
+
+  const run = (async () => {
+    const sep = path.includes("?") ? "&" : "?";
+    const res = await dataFetch(`${path}${sep}limit=1`, {
+      accept: "application/json",
+      prefer: "count=exact",
+    });
+    if (!res.ok) throw new Error(`count ${path}: ${res.status}`);
+    const n = Number((res.headers.get("content-range") ?? "0-0/0").split("/")[1] ?? 0);
+    countCache.set(path, { at: Date.now(), n });
+    return n;
+  })().finally(() => {
+    countInflight.delete(path);
   });
-  if (!res.ok) throw new Error(`count ${path}: ${res.status}`);
-  return Number((res.headers.get("content-range") ?? "0-0/0").split("/")[1] ?? 0);
+
+  countInflight.set(path, run);
+  return run;
 }
 
 /**
  * The response preamble every read route shares: one query per URL per cache window.
  *
- * Two policies, deliberately: the edge holds a slice for five minutes (and serves it stale for ten
- * while it revalidates), while the *browser* may reuse it for one minute. Without the second header
- * Netlify answers function responses with `cache-control: no-cache`, so a back button, a nav click
- * and a revisit each re-run the function — which is what made a cold load take twenty seconds.
+ * Two policies, deliberately: the edge holds a slice for fifteen minutes (and serves it stale for an
+ * hour while it revalidates), while the *browser* may reuse it for one minute. Without the second
+ * header Netlify answers function responses with `cache-control: no-cache`, so a back button, a nav
+ * click and a revisit each re-run the function — which is what made a cold load take twenty seconds.
  */
 export const CACHE_HEADERS = {
   "content-type": "application/json",
   "cache-control": "public, max-age=60, stale-while-revalidate=600",
   // a reload of the dataset should show up in minutes, not the next day
-  "netlify-cdn-cache-control": "public, max-age=300, stale-while-revalidate=600",
+  "netlify-cdn-cache-control": "public, max-age=900, stale-while-revalidate=3600",
 };
 
 /**

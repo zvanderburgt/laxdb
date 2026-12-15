@@ -27,22 +27,42 @@ type ListRow = {
 /** The fields a league card (and the nav) reads — standings stay on the league's own page. */
 const LEAGUE_COLUMNS = "id,name,short,level,type,country,tier";
 
+/** Resolve dataset-wide counts and season span from the meta snapshot when present, else query. */
+async function resolveSpan(meta: any): Promise<[string, string]> {
+  if (Array.isArray(meta?.span) && meta.span.length === 2) {
+    return [String(meta.span[0]), String(meta.span[1])];
+  }
+  const span = await rows<{ lo: number; hi: number }>("season_span?select=*");
+  return span[0] ? [String(span[0].lo), String(span[0].hi)] : ["", ""];
+}
+
+async function resolvePlayerCount(meta: any): Promise<number> {
+  return typeof meta?.playerCount === "number" ? meta.playerCount : count("players");
+}
+
+async function resolveSeasonCount(meta: any): Promise<number> {
+  return typeof meta?.seasonCount === "number" ? meta.seasonCount : count("seasons");
+}
+
 async function leaguesPage() {
-  const [leagues, teamCounts, playerCounts, topScorers, totalPlayers] = await Promise.all([
+  const [leagues, teamCounts, leagueTotals, topScorers] = await Promise.all([
     rows<LeagueRow>(`leagues?select=${LEAGUE_COLUMNS}&order=name`),
     rows<{ leagueId: string }>("teams?select=leagueId"),
-    rows<{ leagueId: string }>("players?select=leagueId"),
+    rows<{ leagueId: string; players: number }>("league_totals?select=leagueId,players"),
     rows<ListRow>(
       "league_top_scorer?select=slug,id,name,position,positionName,teamId,leagueId,photo,pts",
     ),
-    count("players?select=slug"),
   ]);
 
   const teams = new Map<string, number>();
   for (const t of teamCounts) teams.set(t.leagueId, (teams.get(t.leagueId) ?? 0) + 1);
 
   const players = new Map<string, number>();
-  for (const p of playerCounts) players.set(p.leagueId, (players.get(p.leagueId) ?? 0) + 1);
+  let totalPlayers = 0;
+  for (const r of leagueTotals) {
+    players.set(r.leagueId, r.players);
+    totalPlayers += r.players;
+  }
 
   // first sighting wins: the list arrives ordered by points, so this is the leader per league
   const top = new Map<string, ListRow>();
@@ -93,18 +113,18 @@ async function teamsPage() {
  * source at all and the nav's Scores link opened an error.
  */
 async function scoresPage() {
-  const [teams, metaSnap, span] = await Promise.all([
+  const [teams, metaSnap] = await Promise.all([
     rows<TeamRow>("teams?select=id,slug,name,shortName,conference,leagueId,logo,city&order=name"),
     rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
-    rows<{ lo: number; hi: number }>("season_span?select=*"),
   ]);
   const meta = metaSnap[0]?.body ?? null;
+  const [playerCount, span] = await Promise.all([resolvePlayerCount(meta), resolveSpan(meta)]);
   return {
     route: "/scores",
     generated: meta?.generated ?? "",
     meta,
-    playerCount: await count("players"),
-    span: span[0] ? [String(span[0].lo), String(span[0].hi)] : ["", ""],
+    playerCount,
+    span,
     leagues: [],
     teams,
   };
@@ -135,14 +155,16 @@ async function coachesPage() {
 async function leadersPage(params: URLSearchParams) {
   const scope = params.get("scope") === "career" ? "career" : "season";
   // the page's default is the first league the dataset lists, so the order has to travel with it
-  const leagues = await rows<LeagueRow>(
-    "leagues?select=id,name,short,level,type,country,tier&order=ord",
-  );
   let league = params.get("league") ?? "";
+  const [leagues, teams, stamp, seen] = await Promise.all([
+    rows<LeagueRow>("leagues?select=id,name,short,level,type,country,tier&order=ord"),
+    rows<{ id: string; shortName: string; name: string }>("teams?select=id,shortName,name"),
+    rows<{ body: { generated?: string } }>("snapshots?key=eq.meta&select=body&limit=1"),
+    league ? Promise.resolve([]) : rows<{ leagueId: string }>("league_seasons?select=leagueId"),
+  ]);
   if (!league) {
     // every league with seasons, not one row: the find below walks the leagues in dataset order and
     // takes the first that has any. `limit=1` only worked while the pager ignored it.
-    const seen = await rows<{ leagueId: string }>("league_seasons?select=leagueId");
     league = leagues.find((l) => seen.some((s) => s.leagueId === l.id))?.id ?? leagues[0]?.id ?? "";
   }
   const seasons = await rows<{ season: number }>(
@@ -151,26 +173,30 @@ async function leadersPage(params: URLSearchParams) {
   const seasonList = seasons.map((s) => String(s.season)).sort().reverse();
   const season = params.get("season") ?? seasonList[0] ?? "";
 
+  const needAdj = scope === "season" && (league === "ncaa-d1" || league === "pll");
   // one row per entry, identity included; a split season has two rows, and the page's `.find()`
   // means the first one in the player's own order
-  const raw =
+  const [raw, adj] = await Promise.all([
     scope === "career"
-      ? await rows<any>(
+      ? rows<any>(
           // both filters matter: the man must *be* in this league now, and the seasons summed must be
           // this league's (his junior career does not belong on his college board)
           `leader_career?playerLeague=eq.${encodeURIComponent(league)}` +
             `&leagueId=eq.${encodeURIComponent(league)}&select=*&order=pts.desc`,
         )
-      : await rows<any>(
+      : rows<any>(
           // the board filters on the player's *current* league, which is what the page does — a man
           // whose newest row is a summer box league still appears on his college board
           `leader_season?playerLeague=eq.${encodeURIComponent(league)}&season=eq.${Number(season)}` +
             `&select=*&order=ord`,
-        );
+        ),
+    needAdj
+      ? rows<{ playerSlug: string; adjusted: number }>(
+          `player_adj?season=eq.${encodeURIComponent(season)}&select=playerSlug,adjusted`,
+        )
+      : Promise.resolve([]),
+  ]);
 
-  const teams = await rows<{ id: string; shortName: string; name: string }>(
-    "teams?select=id,shortName,name",
-  );
   const teamName = new Map(teams.map((t) => [t.id, t.shortName || t.name]));
 
   const firstPerPlayer = new Map<string, any>();
@@ -188,20 +214,13 @@ async function leadersPage(params: URLSearchParams) {
 
   // the Opp-adj board needs the weighting, which the loader resolved to one number per player-season;
   // only the two competitions with a game log can carry it
-  if (scope === "season" && (league === "ncaa-d1" || league === "pll")) {
-    const adj = await rows<{ playerSlug: string; adjusted: number }>(
-      `player_adj?season=eq.${encodeURIComponent(season)}&select=playerSlug,adjusted`,
-    );
+  if (needAdj) {
     const byPlayer = new Map(adj.map((a) => [a.playerSlug, a.adjusted]));
     for (const r of out) (r as any).adj = byPlayer.get(r.slug) ?? null;
   }
 
   const gp = out.reduce((n, r) => n + r.gp, 0);
   const pts = out.reduce((n, r) => n + r.pts, 0);
-
-  const stamp = await rows<{ body: { generated?: string } }>(
-    "snapshots?key=eq.meta&select=body&limit=1",
-  );
 
   return {
     route: "/leaders",
@@ -220,30 +239,31 @@ async function leadersPage(params: URLSearchParams) {
  * A competition's page: its record, its clubs, and one row per player carrying the season the page
  * calls current. The origin lists are two group-bys, not 3,000 birthplaces.
  */
+const LEAGUE_PLAYER_COLUMNS =
+  "slug,name,position,positionName,teamId,photo,season,gp,g,a,pts,sh,gb,ct,foW,foA,sv,ga,w,l";
+
 async function leaguePage(params: URLSearchParams) {
   const id = params.get("id") ?? "";
   if (!id) return { route: "/league", error: "id required" };
+  const enc = encodeURIComponent(id);
 
-  const [leagues, teams, totals, originRows, span] = await Promise.all([
-    rows<any>(`leagues?id=eq.${encodeURIComponent(id)}&select=*`),
+  const [leagues, teams, totals, originRows, metaSnap, rowsOut] = await Promise.all([
+    rows<any>(`leagues?id=eq.${enc}&select=*`),
     rows<any>(
-      `teams?leagueId=eq.${encodeURIComponent(id)}&select=id,slug,name,shortName,logo,colors,record,conference&order=name`,
+      `teams?leagueId=eq.${enc}&select=id,slug,name,shortName,logo,colors,record,conference&order=name`,
     ),
-    rows<{ players: number; careerGoals: number }>(
-      `league_totals?leagueId=eq.${encodeURIComponent(id)}&select=*`,
-    ),
+    rows<{ players: number; careerGoals: number }>(`league_totals?leagueId=eq.${enc}&select=*`),
     rows<{ kind: string; label: string; n: number }>(
-      `league_origins?leagueId=eq.${encodeURIComponent(id)}&select=kind,label,n&order=n.desc&limit=400`,
+      `league_origins?leagueId=eq.${enc}&select=kind,label,n&order=n.desc&limit=400`,
     ),
-    // the hero prints the span the dataset covers, not just the league's newest season
-    rows<{ lo: number; hi: number }>("season_span?select=*"),
+    rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
+    rows<any>(
+      `league_player_current?playerLeague=eq.${enc}&select=${LEAGUE_PLAYER_COLUMNS}&order=pts.desc`,
+    ),
   ]);
   const league = leagues[0];
   if (!league) return { route: "/league", error: "not found" };
-
-  const rowsOut = await rows<any>(
-    `league_player_current?playerLeague=eq.${encodeURIComponent(id)}&select=*&order=pts.desc`,
-  );
+  const span = await resolveSpan(metaSnap[0]?.body ?? null);
 
   const top = (kind: string) =>
     originRows
@@ -258,7 +278,7 @@ async function leaguePage(params: URLSearchParams) {
     teams,
     players: totals[0]?.players ?? rowsOut.length,
     careerGoals: totals[0]?.careerGoals ?? 0,
-    span: span[0] ? [String(span[0].lo), String(span[0].hi)] : ["", ""],
+    span,
     origins: { schools: top("school"), towns: top("town") },
     rows: rowsOut.map((r) => ({
       slug: r.slug, name: r.name, position: r.position, positionName: r.positionName,
@@ -298,11 +318,27 @@ async function teamPage(params: URLSearchParams) {
   const team = found[0];
   if (!team) return { route: "/team", error: "not found" };
 
-  const league = team.leagueId
-    ? (await rows<any>(`leagues?id=eq.${encodeURIComponent(team.leagueId)}&select=*`))[0] ?? null
-    : null;
+  const lineageIds = [
+    team.id,
+    ...((team.franchise?.names ?? []).map((n: any) => n.teamId).filter(Boolean) as string[]),
+  ];
 
-  const [seasonRows, leaders, roster, origins, fixtures, totals, metaSnap, span, historySnap] = await Promise.all([
+  const [
+    leagueRows,
+    seasonRows,
+    leaders,
+    roster,
+    origins,
+    fixtures,
+    totals,
+    metaSnap,
+    historySnap,
+    lineage,
+    allTeamsLite,
+  ] = await Promise.all([
+    team.leagueId
+      ? rows<any>(`leagues?id=eq.${encodeURIComponent(team.leagueId)}&select=*`)
+      : Promise.resolve([]),
     rows<any>(`team_seasons?teamId=eq.${encodeURIComponent(team.id)}&select=*`),
     rows<any>(`team_season_leader?teamId=eq.${encodeURIComponent(team.id)}&select=*`),
     rows<any>(`team_roster?teamId=eq.${encodeURIComponent(team.id)}&select=*&order=pts.desc,ord`),
@@ -314,9 +350,17 @@ async function teamPage(params: URLSearchParams) {
     ),
     rows<any>(`team_current_totals?teamId=eq.${encodeURIComponent(team.id)}&select=*`),
     rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
-    rows<{ lo: number; hi: number }>("season_span?select=*"),
     rows<{ body: any }>("snapshots?key=eq.history&select=body&limit=1"),
+    rows<any>(
+      `seasons?teamId=in.(${lineageIds.map(encodeURIComponent).join(",")})` +
+        `&select=playerSlug,season,teamId,pts`,
+    ),
+    rows<any>("teams?select=slug,name,shortName,id"),
   ]);
+  const league = leagueRows[0] ?? null;
+  const meta = metaSnap[0]?.body ?? null;
+  const [playerCount, span] = await Promise.all([resolvePlayerCount(meta), resolveSpan(meta)]);
+
   const played = team.record ? (team.record.w ?? 0) + (team.record.l ?? 0) + (team.record.t ?? 0) : 0;
   const t = totals[0] ?? {};
   const gp = t.gp || played;
@@ -328,14 +372,6 @@ async function teamPage(params: URLSearchParams) {
 
   /* lineage: one club under several names — totals across all of them, and which years each name
    * actually played, which is finer than the wiki range */
-  const lineageIds = [
-    team.id,
-    ...((team.franchise?.names ?? []).map((n: any) => n.teamId).filter(Boolean) as string[]),
-  ];
-  const lineage = await rows<any>(
-    `seasons?teamId=in.(${lineageIds.map(encodeURIComponent).join(",")})` +
-      `&select=playerSlug,season,teamId,pts`,
-  );
   const franchise = {
     players: new Set(lineage.map((r) => r.playerSlug)).size,
     seasons: lineage.length,
@@ -431,7 +467,7 @@ async function teamPage(params: URLSearchParams) {
     ...fixtures.map((f: any) => f.opponent),
     ...series.map((r: any) => r.opponent),
   ].filter(Boolean));
-  const opponents = (await rows<any>("teams?select=slug,name,shortName,id")).filter((t) =>
+  const opponents = allTeamsLite.filter((t) =>
     [...opponentNames].some((n) => {
       const key = String(n).toLowerCase().replace(/[^a-z]/g, "");
       return [t.name, t.shortName, t.slug.replace(/-/g, " ")]
@@ -479,10 +515,10 @@ async function teamPage(params: URLSearchParams) {
     returning,
     origins: { schools: top("school"), towns: top("town") },
     history: historySnap[0]?.body ?? null,
-    generated: metaSnap[0]?.body?.generated ?? "",
-    meta: metaSnap[0]?.body ?? null,
-    playerCount: await count("players"),
-    span: span[0] ? [String(span[0].lo), String(span[0].hi)] : ["", ""],
+    generated: meta?.generated ?? "",
+    meta,
+    playerCount,
+    span,
     stats: {
       gp,
       gpg,
@@ -499,14 +535,16 @@ async function teamPage(params: URLSearchParams) {
  * winners print names ("CJ Kirst", "C.J. Kirst"), not ids, and the page links each one.
  */
 async function historyPage() {
-  const [snap, teams, span, metaSnap] = await Promise.all([
+  const [snap, teams, metaSnap, windowRows, pool] = await Promise.all([
     rows<{ body: any }>("snapshots?key=eq.history&select=body&limit=1"),
     // a colour comes with each club: the record books tint their club chips from it
     rows<any>("teams?select=id,slug,name,shortName,colors,logo"),
-    rows<{ lo: number; hi: number }>("season_span?select=*"),
     rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
+    rows<{ first: number; last: number }>("climb_window?select=*"),
+    rows<any>("d1_climb?select=*"),
   ]);
   const history = snap[0]?.body ?? null;
+  const meta = metaSnap[0]?.body ?? null;
 
   // every name the page can link, resolved with the rule `playerByName()` uses
   const names = new Set<string>();
@@ -523,14 +561,28 @@ async function historyPage() {
 
   const key = (v: string) => v.toLowerCase().replace(/[^a-z]/g, "");
   const keys = [...new Set([...names].map(key))].filter(Boolean);
-  const found: any[] = [];
+  const chunks: string[][] = [];
   for (let i = 0; i < keys.length; i += 120) {
     const chunk = keys.slice(i, i + 120).map(encodeURIComponent);
-    if (!chunk.length) continue;
-    found.push(
-      ...(await rows<any>(`player_lookup?key=in.(${chunk.join(",")})&select=key,slug,name,rank`)),
-    );
+    if (chunk.length) chunks.push(chunk);
   }
+
+  const found: any[] = [];
+  const WAVE = 4;
+  const [playerCount, span] = await Promise.all([
+    resolvePlayerCount(meta),
+    resolveSpan(meta),
+    (async () => {
+      for (let i = 0; i < chunks.length; i += WAVE) {
+        const wave = await Promise.all(
+          chunks.slice(i, i + WAVE).map((chunk) =>
+            rows<any>(`player_lookup?key=in.(${chunk.join(",")})&select=key,slug,name,rank`),
+          ),
+        );
+        for (const part of wave) found.push(...part);
+      }
+    })(),
+  ]);
   // the same tie-break as `playerByName()`: a portrait and a longer career win
   const ranked = new Map<string, any>();
   for (const r of found) {
@@ -546,11 +598,10 @@ async function historyPage() {
     { key: "career-goals", stat: "g", column: "Goals" },
     { key: "career-assists", stat: "a", column: "Assists" },
   ] as const;
-  const windowRow = (await rows<{ first: number; last: number }>("climb_window?select=*"))[0];
+  const windowRow = windowRows[0];
   const sections: any[] = history?.records?.sections ?? [];
   let climbers: any[] = [];
   if (sections.length && windowRow) {
-    const pool = await rows<any>("d1_climb?select=*");
     const candidates = new Map<string, any>();
     for (const b of boards) {
       const section = sections.find((s) => s.key === b.key);
@@ -592,29 +643,30 @@ async function historyPage() {
     climbers,
     history,
     teams,
-    span: span[0] ? [String(span[0].lo), String(span[0].hi)] : ["", ""],
-    generated: metaSnap[0]?.body?.generated ?? "",
-    meta: metaSnap[0]?.body ?? null,
-    playerCount: await count("players"),
+    span,
+    generated: meta?.generated ?? "",
+    meta,
+    playerCount,
     players: [...ranked.values()].map((r) => ({ key: r.key, slug: r.slug, name: r.name })),
   };
 }
 
 /** The origins page: one competition's players reduced to birthplace, school and programme. */
 async function originsPage() {
-  const [origins, teams, span, metaSnap] = await Promise.all([
+  const [origins, teams, metaSnap] = await Promise.all([
     rows<any>(`d1_origins?select=teamId,state,school&order=seq`),
     // the programme each player reached, so the page can name and link it
     rows<any>(`teams?leagueId=eq.ncaa-d1&select=id,slug,name,shortName,colors,logo&order=name`),
-    rows<{ lo: number; hi: number }>("season_span?select=*"),
     rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
   ]);
+  const meta = metaSnap[0]?.body ?? null;
+  const [playerCount, span] = await Promise.all([resolvePlayerCount(meta), resolveSpan(meta)]);
   return {
     route: "/origins",
-    generated: metaSnap[0]?.body?.generated ?? "",
-    meta: metaSnap[0]?.body ?? null,
-    playerCount: await count("players"),
-    span: span[0] ? [String(span[0].lo), String(span[0].hi)] : ["", ""],
+    generated: meta?.generated ?? "",
+    meta,
+    playerCount,
+    span,
     teams,
     origins,
   };
@@ -671,7 +723,7 @@ async function playersByKey(params: URLSearchParams) {
     if (p.leagueId) leagueIds.add(p.leagueId);
   }
 
-  const [teams, leagues, metaSnap, span] = await Promise.all([
+  const [teams, leagues, metaSnap] = await Promise.all([
     teamIds.size
       ? rows<any>(`teams?id=in.(${[...teamIds].map(encodeURIComponent).join(",")})&select=*`)
       : Promise.resolve([]),
@@ -679,15 +731,16 @@ async function playersByKey(params: URLSearchParams) {
       ? rows<any>(`leagues?id=in.(${[...leagueIds].map(encodeURIComponent).join(",")})&select=*&order=ord`)
       : Promise.resolve([]),
     rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
-    rows<{ lo: number; hi: number }>("season_span?select=*"),
   ]);
+  const meta = metaSnap[0]?.body ?? null;
+  const [playerCount, span] = await Promise.all([resolvePlayerCount(meta), resolveSpan(meta)]);
 
   return {
     route: "/player-set",
-    generated: metaSnap[0]?.body?.generated ?? "",
-    meta: metaSnap[0]?.body ?? null,
-    playerCount: await count("players"),
-    span: span[0] ? [String(span[0].lo), String(span[0].hi)] : ["", ""],
+    generated: meta?.generated ?? "",
+    meta,
+    playerCount,
+    span,
     players: base.map((p) => ({ ...p, seasons: bySlug.get(p.slug) ?? [] })),
     teams,
     leagues,
@@ -718,23 +771,27 @@ async function teamSet(params: URLSearchParams) {
   const slugs = (params.get("slugs") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (!slugs.length) return { route: "/team-set", teams: [], leagues: [] };
 
-  const [teams, d1, metaSnap, span] = await Promise.all([
+  const [teams, d1, metaSnap] = await Promise.all([
     rows<any>(`teams?slug=in.(${slugs.map(encodeURIComponent).join(",")})&select=*`),
     rows<any>(`teams?leagueId=eq.ncaa-d1&select=id,slug,name,shortName,leagueId,colors,logo&order=name`),
     rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
-    rows<{ lo: number; hi: number }>("season_span?select=*"),
   ]);
   const leagueIds = [...new Set(teams.map((t) => t.leagueId).filter(Boolean))];
-  const leagues = leagueIds.length
-    ? await rows<any>(`leagues?id=in.(${leagueIds.map(encodeURIComponent).join(",")})&select=*&order=ord`)
-    : [];
+  const meta = metaSnap[0]?.body ?? null;
+  const [leagues, playerCount, span] = await Promise.all([
+    leagueIds.length
+      ? rows<any>(`leagues?id=in.(${leagueIds.map(encodeURIComponent).join(",")})&select=*&order=ord`)
+      : Promise.resolve([]),
+    resolvePlayerCount(meta),
+    resolveSpan(meta),
+  ]);
 
   return {
     route: "/team-set",
-    generated: metaSnap[0]?.body?.generated ?? "",
-    meta: metaSnap[0]?.body ?? null,
-    playerCount: await count("players"),
-    span: span[0] ? [String(span[0].lo), String(span[0].hi)] : ["", ""],
+    generated: meta?.generated ?? "",
+    meta,
+    playerCount,
+    span,
     teams,
     allTeams: d1,
     leagues,
@@ -789,29 +846,36 @@ async function boxPage(params: URLSearchParams) {
  * to answer them.
  */
 async function homePage() {
-  const [leagues, totals, teamRows, metaSnap, span, history] = await Promise.all([
-    rows<any>("leagues?select=*&order=ord"),
-    rows<{ leagueId: string; players: number }>("league_totals?select=*"),
-    rows<any>("teams?select=id,leagueId,slug,name,shortName,colors,logo,conference,record&order=name"),
-    rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
-    rows<{ lo: number; hi: number }>("season_span?select=*"),
-    rows<{ body: any }>("snapshots?key=eq.history&select=body&limit=1"),
-  ]);
-  const playersBy = new Map(totals.map((t) => [t.leagueId, t.players]));
-  const latest = String(span[0]?.hi ?? "");
-
-  // `leaderboard()` ranks the player's *last* season row inside his current competition, so this
-  // reads `league_leaderboard` — `league_player_current` with a rank per stat inside each competition.
-  //
-  // Ordering the whole table by a stat and keeping the first six per league needs the whole table:
-  // the sixth-best rebounder in a thin competition sits at global rank 18,370. Ranking per league
-  // returns 114 rows per stat instead of 18,671 — one request, once, for all six boards.
   const stats = ["pts", "g", "a", "gb", "ct", "svp"] as const;
   const ranks = stats.map((stat) => (stat === "svp" ? "rank_sv" : `rank_${stat}`));
-  const board = await rows<any>(
-    `league_leaderboard?select=playerLeague,slug,name,position,positionName,photo,teamId,playerTeamId,classYear,gp,g,a,pts,gb,ct,sv,ga,${ranks.join(",")}` +
-      `&or=(${ranks.map((r) => `${r}.lte.6`).join(",")})`,
-  );
+  const spotlightSpec: [string, number][] = [["ncaa-d1", 2], ["pll", 2], ["nf-nll", 1], ["mcla", 1]];
+
+  const [leagues, totals, teamRows, metaSnap, history, board, featuredList, ...spotlightPools] =
+    await Promise.all([
+      rows<any>("leagues?select=*&order=ord"),
+      rows<{ leagueId: string; players: number }>("league_totals?select=*"),
+      rows<any>("teams?select=id,leagueId,slug,name,shortName,colors,logo,conference,record&order=name"),
+      rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
+      rows<{ body: any }>("snapshots?key=eq.history&select=body&limit=1"),
+      // `leaderboard()` ranks the player's *last* season row inside his current competition, so this
+      // reads `league_leaderboard` — `league_player_current` with a rank per stat inside each competition.
+      rows<any>(
+        `league_leaderboard?select=playerLeague,slug,name,position,positionName,photo,teamId,playerTeamId,classYear,gp,g,a,pts,gb,ct,sv,ga,${ranks.join(",")}` +
+          `&or=(${ranks.map((r) => `${r}.lte.6`).join(",")})`,
+      ),
+      rows<any>("featured_attackers?select=*"),
+      ...spotlightSpec.map(([leagueId]) =>
+        rows<any>(
+          `player_list?leagueId=eq.${encodeURIComponent(leagueId)}&peakGp=gte.12&peakPts=gt.0` +
+            `&select=slug,id,name,position,positionName,teamId,leagueId,photo,peakPts,peakSeason` +
+            `&order=peakPts.desc&limit=60`,
+        ),
+      ),
+    ]);
+
+  const meta = metaSnap[0]?.body ?? null;
+  const playersBy = new Map(totals.map((t) => [t.leagueId, t.players]));
+
   const leaders: Record<string, any[]> = {};
   for (const stat of stats) {
     const rank = stat === "svp" ? "rank_sv" : `rank_${stat}`;
@@ -833,59 +897,76 @@ async function homePage() {
     }
   }
 
-  // the spotlight: a face-led pick from each competition, ranked on the peak season there
-  const spotlight: any[] = [];
-  for (const [leagueId, want] of [["ncaa-d1", 2], ["pll", 2], ["nf-nll", 1], ["mcla", 1]] as [string, number][]) {
-    if (spotlight.length >= 6) break;
-    const pool = await rows<any>(
-      `player_list?leagueId=eq.${encodeURIComponent(leagueId)}&peakGp=gte.12&peakPts=gt.0` +
-        `&select=slug,id,name,position,positionName,teamId,leagueId,photo,peakPts,peakSeason` +
-        `&order=peakPts.desc&limit=60`,
-    );
+  // Pick spotlight players from the already-fetched pools, then batch-fetch full records + seasons
+  // for all spotlight and featured players in 2 requests instead of 24 sequential N+1 calls.
+  const spotlightPicks: any[] = [];
+  for (let i = 0; i < spotlightSpec.length; i++) {
+    if (spotlightPicks.length >= 6) break;
+    const [, want] = spotlightSpec[i];
+    const pool = spotlightPools[i] ?? [];
     if (!pool.length) continue;
     const withPhoto = pool.filter((p) => p.photo);
     for (const p of (withPhoto.length >= want ? withPhoto : pool).slice(0, want)) {
-      if (spotlight.some((s) => s.slug === p.slug)) continue;
-      // the hero prints his whole peak season, so the record and its rows travel with him
-      const [full] = await rows<any>(`players?slug=eq.${encodeURIComponent(p.slug)}&select=*&limit=1`);
-      const rowsOut = await rows<any>(
-        `seasons?playerSlug=eq.${encodeURIComponent(p.slug)}&select=*&order=ord`,
-      );
-      spotlight.push({
-        ...(full ?? p),
-        season: String(p.peakSeason ?? ""),
-        seasons: rowsOut.map((r) => ({ ...r, season: String(r.season) })),
-        peak: p.peakPts ?? 0,
-        peakSeason: String(p.peakSeason ?? ""),
-      });
+      if (spotlightPicks.some((s) => s.slug === p.slug)) continue;
+      spotlightPicks.push(p);
     }
   }
 
-  // "players to know": the six biggest attacking careers across field and pro field
-  const featured: any[] = [];
-  for (const f of await rows<any>("featured_attackers?select=*")) {
-    const [full] = await rows<any>(`players?slug=eq.${encodeURIComponent(f.slug)}&select=*&limit=1`);
-    if (!full) continue;
-    const rowsOut = await rows<any>(
-      `seasons?playerSlug=eq.${encodeURIComponent(f.slug)}&select=*&order=ord`,
-    );
-    featured.push({ ...full, seasons: rowsOut.map((r) => ({ ...r, season: String(r.season) })) });
+  const heroSlugs = [
+    ...new Set([...spotlightPicks.map((p) => p.slug), ...featuredList.map((f) => f.slug)]),
+  ];
+  const encodedSlugs = heroSlugs.map(encodeURIComponent).join(",");
+
+  const [heroPlayers, heroSeasons, playerCount, seasonCount, span] = await Promise.all([
+    heroSlugs.length
+      ? rows<any>(`players?slug=in.(${encodedSlugs})&select=*`)
+      : Promise.resolve([]),
+    heroSlugs.length
+      ? rows<any>(`seasons?playerSlug=in.(${encodedSlugs})&select=*&order=ord`)
+      : Promise.resolve([]),
+    resolvePlayerCount(meta),
+    resolveSeasonCount(meta),
+    resolveSpan(meta),
+  ]);
+
+  const playerBySlug = new Map(heroPlayers.map((p) => [p.slug, p]));
+  const seasonsBySlug = new Map<string, any[]>();
+  for (const r of heroSeasons) {
+    const arr = seasonsBySlug.get(r.playerSlug) ?? [];
+    arr.push({ ...r, season: String(r.season) });
+    seasonsBySlug.set(r.playerSlug, arr);
   }
+
+  const spotlight = spotlightPicks.slice(0, 6).map((p) => ({
+    ...(playerBySlug.get(p.slug) ?? p),
+    season: String(p.peakSeason ?? ""),
+    seasons: seasonsBySlug.get(p.slug) ?? [],
+    peak: p.peakPts ?? 0,
+    peakSeason: String(p.peakSeason ?? ""),
+  }));
+
+  const featured = featuredList
+    .map((f) => {
+      const full = playerBySlug.get(f.slug);
+      if (!full) return null;
+      return { ...full, seasons: seasonsBySlug.get(f.slug) ?? [] };
+    })
+    .filter(Boolean);
 
   return {
     route: "/home",
     featured,
-    generated: metaSnap[0]?.body?.generated ?? "",
-    meta: metaSnap[0]?.body ?? null,
-    playerCount: await count("players"),
-    seasonCount: await count("seasons"),
-    span: span[0] ? [String(span[0].lo), String(span[0].hi)] : ["", ""],
+    generated: meta?.generated ?? "",
+    meta,
+    playerCount,
+    seasonCount,
+    span,
     leagues: leagues.map((l) => ({ ...l, players: playersBy.get(l.id) ?? 0 })),
     teams: teamRows,
     leaders,
-    spotlight: spotlight.slice(0, 6),
+    spotlight,
     history: history[0]?.body ?? null,
-    season: latest,
+    season: span[1] ?? "",
   };
 }
 

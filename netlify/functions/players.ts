@@ -10,11 +10,37 @@
  * count run here over the narrowed rows using `searchKey`, which is imported rather than copied.
  */
 import { searchKey } from "../../src/lib/data";
-import { rows, CACHE_HEADERS, databaseError } from "../lib/supabase";
+import { rows, pageWithCount, CACHE_HEADERS, databaseError } from "../lib/supabase";
 
 export const config = { path: "/data/players" };
 
 const LIMIT = 150;
+
+const LIST_COLUMNS =
+  "slug,id,name,position,positionName,teamId,leagueId,classYear,photo,state,city,highSchool,season,gp,g,a,pts,gb,sh,foW,foA,sv,ga,ppg";
+
+const SORT_COLUMN: Record<string, string> = {
+  name: "name",
+  position: "position",
+  team: "teamId",
+  classYear: "classYear",
+  gp: "gp",
+  g: "g",
+  a: "a",
+  pts: "pts",
+  gb: "gb",
+  ppg: "ppg",
+  shp: "shp",
+  fop: "fop",
+  svp: "svp",
+};
+
+type FacetsSnapshot = {
+  universe: number;
+  years: number[];
+  states: string[];
+  positionsByLeague: Record<string, string[]>;
+};
 
 type Row = {
   slug: string; id: string; name: string; position: string; positionName: string;
@@ -76,44 +102,99 @@ export default async function handler(req: Request): Promise<Response> {
   const dir = url.searchParams.get("dir") === "asc" ? "asc" : "desc";
 
   try {
-    const [teams, leagues, all, span] = await Promise.all([
+    const [teams, leagues, metaSnap, facetsSnap] = await Promise.all([
       rows<{ id: string; name: string; shortName: string; slug: string; colors: string[] }>(
         "teams?select=id,name,shortName,slug,colors",
       ),
       rows<{ id: string; name: string; short: string }>("leagues?select=id,name,short"),
-      rows<Row>("player_list?select=*"),
-      rows<{ lo: number; hi: number }>("season_span?select=*"),
+      rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
+      rows<{ body: FacetsSnapshot }>("snapshots?key=eq.player_list_facets&select=body&limit=1"),
     ]);
 
     const teamById = new Map(teams.map((t) => [t.id, t]));
     const leagueShort = new Map(leagues.map((l) => [l.id, l.short]));
-    // `teamOf()` in the client resolves the newest season's club; teamId is the same club for
-    // every player whose roster row we hold, which is all but a handful of box-club entries.
+    const meta = metaSnap[0]?.body ?? null;
+    const savedFacets = facetsSnap[0]?.body ?? null;
+    const range: [string, string] =
+      Array.isArray(meta?.span) && meta.span.length === 2
+        ? [String(meta.span[0]), String(meta.span[1])]
+        : await rows<{ lo: number; hi: number }>("season_span?select=*").then((s) => [
+            String(s[0]?.lo ?? ""),
+            String(s[0]?.hi ?? ""),
+          ]);
+
+    const decorate = (r: Row) => ({
+      ...r,
+      teamName: teamById.get(r.teamId)?.name ?? "",
+      teamShort: teamById.get(r.teamId)?.shortName ?? "",
+      teamSlug: teamById.get(r.teamId)?.slug ?? "",
+      teamColor: (teamById.get(r.teamId)?.colors ?? [])[0] ?? "",
+      leagueShort: leagueShort.get(r.leagueId) ?? "",
+    });
+
+    // Build hard SQL filters that apply identically in Postgres and JS.
+    const sqlFilters: string[] = [];
+    if (league !== "all") sqlFilters.push(`leagueId=eq.${encodeURIComponent(league)}`);
+    if (pos.length === 1) sqlFilters.push(`position=eq.${encodeURIComponent(pos[0])}`);
+    else if (pos.length > 1) sqlFilters.push(`position=in.(${pos.map(encodeURIComponent).join(",")})`);
+    if (year !== "all") sqlFilters.push(`classYear=eq.${Number(year)}`);
+    if (state !== "all") sqlFilters.push(`state=eq.${encodeURIComponent(state)}`);
+    if (minGp) sqlFilters.push(`gp=gte.${Number(minGp)}`);
+    const filterQs = sqlFilters.length ? `&${sqlFilters.join("&")}` : "";
+
+    const tokens = words(q);
+    const sortCol = SORT_COLUMN[sort] ?? "pts";
+
+    // Fast path: once the loader has written `player_list_facets` and the materialised `player_list`,
+    // push filtering, sorting and LIMIT 150 into SQL (~60 KB instead of 10.5 MB).
+    if (savedFacets && !tokens.length && !hs) {
+      const orderExpr = `${sortCol}.${dir === "asc" ? "asc.nullsfirst" : "desc.nullslast"},slug.asc`;
+      const { rows: pageRows, total } = await pageWithCount<Row>(
+        `player_list?select=${LIST_COLUMNS}${filterQs}&order=${orderExpr}`,
+        LIMIT,
+        0,
+      );
+      return new Response(
+        JSON.stringify({
+          total,
+          universe: savedFacets.universe,
+          rows: pageRows.map(decorate),
+          leagues,
+          facets: {
+            positions: savedFacets.positionsByLeague[league] ?? savedFacets.positionsByLeague.all ?? [],
+            years: savedFacets.years,
+            states: savedFacets.states,
+          },
+          range,
+        }),
+        { headers: CACHE_HEADERS },
+      );
+    }
+
+    // Text-search path (or pre-migration fallback): narrow in SQL first when facets are available,
+    // then apply exact `searchKey` token matching and comparator in JS.
     const teamWordsById = new Map(
       teams.map((t) => [t.id, words(`${t.name} ${t.shortName}`)]),
     );
 
-    // facets are per league, as on the page: a box league offers Forward/Transition/Defense/Runner
-    const positions = [
-      ...new Set(
-        all
-          .filter((r) => league === "all" || r.leagueId === league)
-          .map((r) => r.position)
-          .filter(Boolean),
-      ),
-    ];
+    const all = savedFacets
+      ? await rows<Row>(`player_list?select=${LIST_COLUMNS}${filterQs}`)
+      : await rows<Row>(`player_list?select=${LIST_COLUMNS}`);
 
-    const narrowed = all.filter((r) => {
-      if (league !== "all" && r.leagueId !== league) return false;
-      if (pos.length && !pos.includes(r.position)) return false;
-      if (year !== "all" && num(r.classYear) !== Number(year)) return false;
-      if (state !== "all" && r.state !== state) return false;
-      if (hs && !searchKey(r.highSchool ?? "").includes(searchKey(hs))) return false;
-      if (minGp && num(r.gp) < Number(minGp)) return false;
-      return true;
-    });
+    const narrowed = savedFacets
+      ? hs
+        ? all.filter((r) => searchKey(r.highSchool ?? "").includes(searchKey(hs)))
+        : all
+      : all.filter((r) => {
+          if (league !== "all" && r.leagueId !== league) return false;
+          if (pos.length && !pos.includes(r.position)) return false;
+          if (year !== "all" && num(r.classYear) !== Number(year)) return false;
+          if (state !== "all" && r.state !== state) return false;
+          if (hs && !searchKey(r.highSchool ?? "").includes(searchKey(hs))) return false;
+          if (minGp && num(r.gp) < Number(minGp)) return false;
+          return true;
+        });
 
-    const tokens = words(q);
     const matched = narrowed.filter((r) => matches(r, tokens, teamWordsById.get(r.teamId) ?? []));
 
     const sorted = [...matched].sort((a, b) => {
@@ -127,27 +208,33 @@ export default async function handler(req: Request): Promise<Response> {
       return (dir === "asc" ? cmp : -cmp) || a.slug.localeCompare(b.slug);
     });
 
-    const page = sorted.slice(0, LIMIT).map((r) => ({
-      ...r,
-      teamName: teamById.get(r.teamId)?.name ?? "",
-      teamShort: teamById.get(r.teamId)?.shortName ?? "",
-      teamSlug: teamById.get(r.teamId)?.slug ?? "",
-      teamColor: (teamById.get(r.teamId)?.colors ?? [])[0] ?? "",
-      leagueShort: leagueShort.get(r.leagueId) ?? "",
-    }));
+    const facets = savedFacets
+      ? {
+          positions: savedFacets.positionsByLeague[league] ?? savedFacets.positionsByLeague.all ?? [],
+          years: savedFacets.years,
+          states: savedFacets.states,
+        }
+      : {
+          positions: [
+            ...new Set(
+              all
+                .filter((r) => league === "all" || r.leagueId === league)
+                .map((r) => r.position)
+                .filter(Boolean),
+            ),
+          ],
+          years: [...new Set(all.map((r) => r.classYear).filter(Boolean))].sort((a, b) => num(b) - num(a)),
+          states: [...new Set(all.map((r) => r.state).filter(Boolean))].sort(),
+        };
 
     return new Response(
       JSON.stringify({
         total: matched.length,
-        universe: all.length,
-        rows: page,
+        universe: savedFacets ? savedFacets.universe : all.length,
+        rows: sorted.slice(0, LIMIT).map(decorate),
         leagues,
-        facets: {
-          positions,
-          years: [...new Set(all.map((r) => r.classYear).filter(Boolean))].sort((a, b) => num(b) - num(a)),
-          states: [...new Set(all.map((r) => r.state).filter(Boolean))].sort(),
-        },
-        range: [String(span[0]?.lo ?? ""), String(span[0]?.hi ?? "")],
+        facets,
+        range,
       }),
       { headers: CACHE_HEADERS },
     );

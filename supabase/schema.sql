@@ -188,7 +188,19 @@ order by s."playerSlug", s."ord" desc;
 create or replace view public.season_span as
 select min("season")::int as "lo", max("season")::int as "hi" from public.seasons;
 
-create or replace view public.player_list as
+-- Materialised read views: refreshed in the same transaction as every load (`load-supabase.mjs`).
+-- Upgrading an existing database from regular views drops the old view before creating the MV.
+do $$
+declare v text;
+begin
+  foreach v in array array['player_list', 'team_totals', 'league_leaderboard', 'team_roster', 'player_lookup'] loop
+    if exists (select 1 from pg_views where schemaname = 'public' and viewname = v) then
+      execute format('drop view public.%I cascade', v);
+    end if;
+  end loop;
+end $$;
+
+create materialized view if not exists public.player_list as
 select
   p."slug", p."id", p."name", p."position", p."positionName", p."teamId", p."leagueId",
   p."classYear", p."photo", p."birthplace" ->> 'state' as "state", p."highSchool",
@@ -196,7 +208,13 @@ select
   round((pc."g" + pc."a")::numeric / greatest(pc."gp", 1), 2) as "ppg",
   p."birthplace" ->> 'city' as "city",
   -- the spotlight ranks on the best season inside the player's own competition
-  pk."peakPts", pk."peakSeason", coalesce(pk."gp", 0) as "peakGp"
+  pk."peakPts", pk."peakSeason", coalesce(pk."gp", 0) as "peakGp",
+  -- precomputed rate sort keys so /data/players can sort and paginate all 13 columns in SQL
+  case when coalesce(c."sh", 0) > 0 then (coalesce(c."g", 0)::numeric / c."sh") * 100 else 0 end as "shp",
+  case when coalesce(c."foA", 0) > 0 then (coalesce(c."foW", 0)::numeric / c."foA") * 100 else 0 end as "fop",
+  case when coalesce(c."sv", 0) + coalesce(c."ga", 0) > 0
+       then (coalesce(c."sv", 0)::numeric / (coalesce(c."sv", 0) + coalesce(c."ga", 0))) * 100
+       else 0 end as "svp"
 from public.players p
 left join public.player_current c on c."playerSlug" = p."slug"
 left join public.player_career pc on pc."slug" = p."slug"
@@ -213,7 +231,7 @@ order by "leagueId", "pts" desc nulls last, "slug";
 
 -- What a directory card prints next to the crest: how many players have appeared for the club and
 -- what their careers add up to. Both are aggregates the browser used to compute over 26k players.
-create or replace view public.team_totals as
+create materialized view if not exists public.team_totals as
 select
   r."teamId",
   count(*)::int as "players",
@@ -297,7 +315,7 @@ join public.player_current c on c."playerSlug" = p."slug";
 -- thin in most competitions, so a league's sixth-best rebounder sits at global rank 18,370 and the
 -- only correct window is all 18,671 rows — 120 requests and 33 MB for 114 entries. These window
 -- functions rank per competition, so one request returns every league's top six for every stat.
-create or replace view public.league_leaderboard as
+create materialized view if not exists public.league_leaderboard as
 with base as (
   select * from public.league_player_current where "gp" >= 5
 )
@@ -374,33 +392,32 @@ from public.leader_season
 where "teamId" is not null
 order by "teamId", "season", "pts" desc nulls last;
 
-create or replace view public.team_roster as
+create materialized view if not exists public.team_roster as
 select coalesce(s."teamId", p."teamId") as "teamId", p."slug", p."name", p."position",
        p."positionName", p."photo", p."classYear",
        coalesce(pc."gp", 0)::int as "gp", coalesce(pc."g", 0)::int as "g",
        coalesce(pc."a", 0)::int as "a", coalesce(pc."g", 0) + coalesce(pc."a", 0) as "pts",
-       (select count(*)::int from public.seasons x where x."playerSlug" = p."slug") as "seasons",
+       coalesce(pc."seasons", 0)::int as "seasons",
        -- careerTotals(p).pts is the sum of goals and assists, not of any published total
-       (select coalesce(sum(coalesce(x."g", 0)) + sum(coalesce(x."a", 0)), 0)::int
-          from public.seasons x where x."playerSlug" = p."slug") as "careerPts",
+       (coalesce(pc."g", 0) + coalesce(pc."a", 0))::int as "careerPts",
        -- the row `currentSeason()` means: the player's last one, whose points the page ranks on
        -- the PTS column prints the published points where the feed has them, goals plus assists
        -- only as a fallback (the row on the page is `currentSeason(p).pts`)
-       (select coalesce(c."pts", coalesce(c."g", 0) + coalesce(c."a", 0))::int
-          from public.player_current c where c."playerSlug" = p."slug") as "seasonPts",
-       (select coalesce(c."gp", 0)::int
-          from public.player_current c where c."playerSlug" = p."slug") as "seasonGp",
-       (select coalesce(c."g", 0)::int from public.player_current c where c."playerSlug" = p."slug") as "seasonG",
-       (select coalesce(c."a", 0)::int from public.player_current c where c."playerSlug" = p."slug") as "seasonA",
-       (select coalesce(c."gb", 0)::int from public.player_current c where c."playerSlug" = p."slug") as "seasonGb",
-       (select coalesce(c."ct", 0)::int from public.player_current c where c."playerSlug" = p."slug") as "seasonCt",
+       coalesce(c."pts", coalesce(c."g", 0) + coalesce(c."a", 0))::int as "seasonPts",
+       coalesce(c."gp", 0)::int as "seasonGp",
+       coalesce(c."g", 0)::int as "seasonG",
+       coalesce(c."a", 0)::int as "seasonA",
+       coalesce(c."gb", 0)::int as "seasonGb",
+       coalesce(c."ct", 0)::int as "seasonCt",
        p."ord"
 from public.seasons s
 join public.players p on p."slug" = s."playerSlug"
 left join public.player_career pc on pc."slug" = p."slug"
+left join public.player_current c on c."playerSlug" = p."slug"
 where coalesce(s."teamId", p."teamId") is not null
 group by coalesce(s."teamId", p."teamId"), p."slug", p."name", p."position", p."positionName",
-         p."photo", p."classYear", pc."gp", pc."g", pc."a";
+         p."photo", p."classYear", p."ord", pc."gp", pc."g", pc."a", pc."seasons",
+         c."pts", c."gp", c."g", c."a", c."gb", c."ct";
 
 create or replace view public.team_origins as
 select "teamId", 'school' as "kind", btrim("highSchool") as "label", count(*)::int as "n"
@@ -437,13 +454,14 @@ group by 1;
 -- Record books, All-America lists and award winners carry printed names, not ids, so the history page
 -- has to resolve a few hundred names against 26,234 players. The key and the rank are the same ones
 -- `playerByName()` uses: letters only, and a portrait plus career length breaking ties.
-create or replace view public.player_lookup as
+create materialized view if not exists public.player_lookup as
 select
   regexp_replace(lower(p."name"), '[^a-z]', '', 'g') as "key",
   p."slug", p."name",
   (case when p."photo" is null then 0 else 1000 end)
-    + (select count(*)::int from public.seasons x where x."playerSlug" = p."slug") as "rank"
-from public.players p;
+    + coalesce(pc."seasons", 0)::int as "rank"
+from public.players p
+left join public.player_career pc on pc."slug" = p."slug";
 
 -- "Active players climbing the record book": only Division I seasons count, only a career that
 -- starts inside our window is complete enough to project, and the board's lowest printed figure is
@@ -510,6 +528,23 @@ create index if not exists teams_slug_idx        on public.teams ("slug");
 create index if not exists teams_league_idx      on public.teams ("leagueId");
 create index if not exists teams_conference_idx  on public.teams ("conference");
 
+-- Materialised view indexes
+create unique index if not exists player_list_slug_idx       on public.player_list ("slug");
+create index if not exists player_list_league_pts_idx        on public.player_list ("leagueId", "pts" desc nulls last, "slug");
+create index if not exists player_list_pts_idx               on public.player_list ("pts" desc nulls last, "slug");
+create index if not exists player_list_pos_idx               on public.player_list ("position");
+create index if not exists player_list_state_idx             on public.player_list ("state");
+create index if not exists player_list_year_idx              on public.player_list ("classYear");
+create index if not exists player_list_name_trgm_idx         on public.player_list using gin ("name" gin_trgm_ops);
+create index if not exists player_list_league_peak_idx       on public.player_list ("leagueId", "peakPts" desc nulls last) where "peakGp" >= 12 and "peakPts" > 0;
+
+create unique index if not exists team_totals_team_idx       on public.team_totals ("teamId");
+create index if not exists player_lookup_key_idx             on public.player_lookup ("key");
+create unique index if not exists player_lookup_slug_idx     on public.player_lookup ("slug");
+create index if not exists team_roster_team_pts_idx          on public.team_roster ("teamId", "pts" desc, "ord");
+create index if not exists league_leaderboard_top6_idx       on public.league_leaderboard ("playerLeague")
+  where "rank_pts" <= 6 or "rank_g" <= 6 or "rank_a" <= 6 or "rank_gb" <= 6 or "rank_ct" <= 6 or "rank_sv" <= 6;
+
 /* ----------------------------- CMS write model ---------------------------- */
 -- The override layer keeps its shape from docs/cms.md: a value keyed by entity + field path,
 -- reapplied over the dataset after every import, so re-scraping never costs editorial work.
@@ -568,3 +603,6 @@ alter table public.cms_store      enable row level security;
 -- No policies on the read model: RLS on + no policy = deny for anon/authenticated, which is the
 -- intended posture. service_role bypasses RLS entirely, and it is the only role that touches
 -- cms_store (the admin API holds it, the browser never does).
+
+-- Ask PostgREST to reload its schema cache so materialised views and new columns are visible at once.
+notify pgrst, 'reload schema';
