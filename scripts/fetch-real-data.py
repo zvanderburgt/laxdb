@@ -8,12 +8,16 @@ Build a REAL dataset for LAXDB from public sources.
     because school cumulative pages omit the goaltending table.
   • Premier Lacrosse League — public stats API, 2023-2026 seasons + headshots.
 
-Output: src/data/dataset.json  (same schema the app already consumes)
+Output: public/data.json and public/games.json
 
 Usage:  python3 scripts/fetch-real-data.py [--no-photos]
 """
 import hashlib, html as _html, json, re, sys, time, unicodedata, urllib.request, urllib.error, os
 from datetime import date, timedelta
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import player_identity as identity
+import school_stats
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36")
@@ -49,6 +53,8 @@ def get(url, headers=None, tries=3, timeout=40):
                 f.write(body)
             return body
         except Exception as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code in (403, 404, 410):
+                raise
             last = e
             time.sleep(1.2 * (i + 1))
     raise last
@@ -121,6 +127,7 @@ def num(v, cast=float):
 # School registry: name, site, conference, colors
 # --------------------------------------------------------------------------- #
 SCHOOLS = [
+    ("VMI Keydets", "vmikeydets.com", "SoCon", "Lexington, VA", "VMI", "#AE122A", "#F9C846"),
     ("Maryland Terrapins", "umterps.com", "Big Ten", "College Park, MD", "Maryland", "#E03A3E", "#FFD520"),
     ("Syracuse Orange", "cuse.com", "ACC", "Syracuse, NY", "Syracuse", "#F76900", "#000E54"),
     ("Duke Blue Devils", "goduke.com", "ACC", "Durham, NC", "Duke", "#003087", "#FFFFFF"),
@@ -145,7 +152,7 @@ SCHOOLS = [
     ("Utah Utes", "utahutes.com", "ASUN", "Salt Lake City, UT", "Utah", "#CC0000", "#FFFFFF"),
     ("Villanova Wildcats", "villanova.com", "Big East", "Villanova, PA", "Villanova", "#00205B", "#13B5EA"),
     ("Penn Quakers", "pennathletics.com", "Ivy League", "Philadelphia, PA", "Penn", "#990000", "#011F5B"),
-    ("Harvard Crimson", "goharvardcrimson.com", "Ivy League", "Cambridge, MA", "Harvard", "#A51C30", "#FFFFFF"),
+    ("Harvard Crimson", "gocrimson.com", "Ivy League", "Cambridge, MA", "Harvard", "#A51C30", "#FFFFFF"),
     ("Drexel Dragons", "drexeldragons.com", "CAA", "Philadelphia, PA", "Drexel", "#07294D", "#FFC600"),
     ("Delaware Blue Hens", "bluehens.com", "CAA", "Newark, DE", "Delaware", "#00539F", "#FFD200"),
     ("Hofstra Pride", "gohofstra.com", "CAA", "Hempstead, NY", "Hofstra", "#003591", "#FFC72C"),
@@ -264,10 +271,24 @@ def parse_height(v):
     return int(m.group(1)) if m else 0
 
 
-def parse_stats_page(html):
+def faceoff_attempts(won, second, rate=None):
+    if second < won:
+        return won + second
+    if rate and won:
+        rate = rate / 100 if rate > 1 else rate
+        if abs(won / (won + second) - rate) < abs(won / second - rate):
+            return won + second
+    return second
+
+
+def parse_stats_page(html, *, conference=False):
     """Skater cumulative table -> {name_key: row dict}."""
     out = {}
     for t in tables(html):
+        caption = re.search(r"<caption\b[^>]*>(.*?)</caption>", t, re.I | re.S)
+        label = re.sub("<[^>]+>", " ", caption[1]) if caption else ""
+        if bool(re.search(r"\b(?:conference|conf)\b", label, re.I)) != conference:
+            continue
         heads = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h)).strip()
                  for h in re.findall(r"<th[^>]*>(.*?)</th>", t, re.S)]
         low = [h.lower() for h in heads]
@@ -322,13 +343,15 @@ def parse_stats_page(html):
                 "to": int(num(c[idx["to"]])) if idx["to"] is not None and idx["to"] < len(c) else 0,
                 "ct": int(num(c[idx["ct"]])) if idx["ct"] is not None and idx["ct"] < len(c) else 0,
             }
-            # faceoffs are published as "won-lost" in one cell
+            # Sidearm prints wins-attempts. Some older schools print wins-losses.
             row["foW"] = row["foA"] = 0
             if idx["fo"] is not None and idx["fo"] < len(c):
                 m = re.match(r"(\d+)\s*-\s*(\d+)", c[idx["fo"]])
                 if m:
-                    row["foW"], lost = int(m.group(1)), int(m.group(2))
-                    row["foA"] = row["foW"] + lost
+                    won, second = map(int, m.groups())
+                    pct = idx["fo_pct"]
+                    rate = num(c[pct]) if pct is not None and pct < len(c) else None
+                    row["foW"], row["foA"] = won, faceoff_attempts(won, second, rate)
             row["pen"] = 0
             if idx["pen"] is not None and idx["pen"] < len(c):
                 m = re.search(r"(\d+):(\d{2})", c[idx["pen"]])
@@ -337,7 +360,9 @@ def parse_stats_page(html):
                     row["pen"] = round((int(m.group(1)) * 60 + int(m.group(2))) / 60, 1)
             if not row["pts"]:
                 row["pts"] = row["g"] + row["a"]
-            out[norm_name(row["name"])] = row
+            key = norm_name(row["name"])
+            if key not in out or row["gp"] > out[key]["gp"]:
+                out[key] = row
     return out
 
 
@@ -473,8 +498,10 @@ def build_college():
         ok = False
         for season in SEASONS:
             try:
-                sh = get(f"https://{site}/sports/mens-lacrosse/stats/{season}")
-                st = parse_stats_page(sh)
+                st = school_stats.fetch(site, season,
+                                        get, parse_stats_page, title_name, norm_name, CACHE_DIR, USE_CACHE)
+                if not st:
+                    print(f"  ! {name} stats {season}: no overall rows")
                 if st:
                     stats_by_season[season] = st
                     ok = True
@@ -483,7 +510,7 @@ def build_college():
             time.sleep(0.35)
         photos, team_logo = {}, None
         try:
-            rh = get(f"https://{site}/sports/mens-lacrosse/roster/{SEASONS[0]}")
+            rh = get(school_stats.url(site, "roster", SEASONS[0]))
             roster = parse_roster_page(rh)
             photos = parse_roster_photos(rh)
             og = re.search(r'property="og:image" content="([^"]+)"', rh)
@@ -515,7 +542,7 @@ def build_college():
                     return row
             return None
 
-        for nk in all_names:
+        for nk in sorted(all_names):
             bio = roster.get(nk, {})
             s0 = cur.get(nk)
             first = any_row(nk)
@@ -996,7 +1023,7 @@ def build_netfront():
             "strength": LEVEL_STRENGTH.get(level, 0.8),
         })
         n_players = 0
-        league_players = {}   # (norm_name, pos) -> player, merged across teams
+        league_players = {}   # (normalized name, role, club) -> player
         for link in team_links:
             tslug = link.split("?")[0].rstrip("/").split("/")[-1]
             tid = f"t-{tslug}"
@@ -1050,8 +1077,8 @@ def build_netfront():
                 p = merged.setdefault((norm_name(row["name"]), "R"), {"name": row["name"], "position": "R", "seasons": []})
                 p["seasons"].append({
                     "season": row["season"], "teamId": tid, "leagueId": lid, "type": "regular",
-                    "gp": row["gp"], "gs": row["gp"], "g": row["g"], "a": row["a"], "pts": row["pts"],
-                    "sh": 0, "gb": 0, "to": 0, "ct": 0, "foW": 0, "foA": 0, "pen": row["pim"],
+                    "gp": row["gp"], "gs": None, "g": row["g"], "a": row["a"], "pts": row["pts"],
+                    "sh": None, "gb": None, "to": None, "ct": None, "foW": None, "foA": None, "pen": row["pim"],
                     "min": 0, "ga": 0, "sv": 0, "w": 0, "l": 0,
                 })
             for row in goalies:
@@ -1059,16 +1086,15 @@ def build_netfront():
                 p["position"] = "G"
                 p["seasons"].append({
                     "season": row["season"], "teamId": tid, "leagueId": lid, "type": "regular",
-                    "gp": row["gp"], "gs": row["gp"], "g": 0, "a": 0, "pts": 0,
-                    "sh": 0, "gb": 0, "to": 0, "ct": 0, "foW": 0, "foA": 0, "pen": 0,
+                    "gp": row["gp"], "gs": None, "g": 0, "a": 0, "pts": 0,
+                    "sh": None, "gb": None, "to": None, "ct": None, "foW": None, "foA": None, "pen": 0,
                     "min": 0, "ga": 0, "sv": 0, "w": row["w"], "l": row["l"],
                     "gaa": row["gaa"] or None, "svp": row["svp"] or None,
                 })
-            # fold this team's rows into the league-level record: a player carded
-            # by two teams is one person with seasons on both, not two profiles
+            # Club is part of the source key. Cross-club identity needs evidence.
             for key, p in merged.items():
                 rec = league_players.setdefault(
-                    key, {"name": p["name"], "position": p["position"], "seasons": [], "team_gp": {}, "career": None}
+                    (*key, tid), {"name": p["name"], "position": p["position"], "seasons": [], "team_gp": {}, "career": None}
                 )
                 rec["seasons"].extend(p["seasons"])
                 if p["position"] == "G":
@@ -1079,7 +1105,7 @@ def build_netfront():
                 if cl and (rec["career"] is None or cl["gp"] >= rec["career"]["gp"]):
                     rec["career"] = cl
 
-        for (nm, pos), p in league_players.items():
+        for (nm, pos, club), p in league_players.items():
             if not p["team_gp"]:
                 continue
             tid = max(p["team_gp"], key=lambda t: p["team_gp"][t])
@@ -1226,8 +1252,8 @@ def parse_boxscore(html, roster, label=""):
             if i_fo is not None and i_fo < len(c):
                 fo = re.match(r"(\d+)\s*-\s*(\d+)", c[i_fo])
                 if fo:
-                    line["foW"], lost = int(fo.group(1)), int(fo.group(2))
-                    line["foA"] = line["foW"] + lost
+                    won, second = map(int, fo.groups())
+                    line["foW"], line["foA"] = won, faceoff_attempts(won, second)
             if key in roster:
                 hits += 1
             rows.append((key, line))
@@ -1279,7 +1305,7 @@ def build_boxscores(teams, players):
         if not tid:
             continue
         try:
-            sch = get(f"https://{dom}/sports/mens-lacrosse/schedule/{SEASONS[0]}")
+            sch = get(school_stats.url(dom, "schedule", SEASONS[0]))
         except Exception:
             continue
         links = sorted(set(re.findall(r'href="([^"]*/boxscore/\d+)"', sch)))
@@ -1545,7 +1571,7 @@ def staff_sidearm(teams):
         if not dom:
             continue
         try:
-            h = get(f"https://{dom}/sports/mens-lacrosse/coaches")
+            h = get(school_stats.url(dom, "coaches"))
         except Exception:
             continue
         staff = []
@@ -2306,16 +2332,20 @@ def combine_player(cluster, team_names):
         for s in p.get("seasons") or []:
             k = (str(s.get("season")), s.get("teamId"), s.get("leagueId"), s.get("type"))
             if k in seen:
+                old = next(r for r in seasons if identity.season_key(r) == k)
+                for field, value in s.items():
+                    if old.get(field) is None:
+                        old[field] = value
                 continue
             # some clubs are listed in two box leagues (Westshore in PNWJLL and WCJLL);
             # the same games arrive twice and would double every career total
             stats = (s.get("gp"), s.get("g"), s.get("a"), s.get("pts"))
-            twin = (str(s.get("season")), s.get("teamId"), stats)
+            twin = (str(s.get("season")), s.get("teamId"), s.get("type"), stats)
             if twin in stat_keys:
                 continue
             stat_keys[twin] = 1
             seen.add(k)
-            seasons.append(s)
+            seasons.append(dict(s))
     seasons.sort(key=lambda s: (str(s.get("season")), s.get("leagueId") or ""))
 
     # current team: newest season, then the strongest competition
@@ -2326,8 +2356,10 @@ def combine_player(cluster, team_names):
         default=None,
     )
 
-    merged = dict(primary)
+    from copy import deepcopy
+    merged = deepcopy(primary)
     merged["seasons"] = seasons
+    merged["identityMembers"] = [member for p in cluster for member in identity.identity_members(p)]
     if current:
         merged["teamId"] = current["teamId"]
         merged["leagueId"] = current["leagueId"]
@@ -2350,38 +2382,45 @@ def combine_player(cluster, team_names):
     if photos:
         pick = next((ph for ph, lg in photos if lg == merged.get("leagueId")), photos[0][0])
         merged["photo"] = pick
+    sources = sorted(set().union(*(identity.source_identities(p) for p in cluster)))
+    if sources:
+        merged["sourceIdentities"] = sources
+    if any(p.get("games") for p in cluster):
+        merged["games"] = distinct_games(p.get("games", []) for p in cluster)
+    # Provider careerLine can overlap the combined seasons and is no longer valid.
+    merged.pop("careerLine", None)
     return merged
 
 
-def merge_players(players, teams):
-    """Collapse records that describe the same person across teams and leagues."""
-    team_names = {t["id"]: t["name"] for t in teams}
-    groups = {}
-    for p in players:
-        groups.setdefault(name_key(p["name"]), []).append(p)
+def distinct_games(groups):
+    unique = {}
+    for games in groups:
+        for game in games:
+            unique[json.dumps(game, sort_keys=True)] = game
+    return sorted(unique.values(), key=lambda g: g.get("date", ""))
 
-    out, merged_rows = [], 0
-    for key, group in groups.items():
+
+def merge_players(players, teams, logs=None, journal=None):
+    lookup = {t["id"]: t for t in teams}
+    decisions = list(identity.decisions_for(players, lookup, FRANCHISE_OF))
+    clusters, deferred = identity.plan_auto_clusters(players, decisions, lookup, FRANCHISE_OF)
+    out = []
+    for indices in clusters:
+        group = [players[i] for i in indices]
         if len(group) == 1:
             out.append(group[0])
             continue
-        strict = len(group) > 4          # common name: demand a program match
-        clusters = []
-        for p in group:
-            for c in clusters:
-                if any(same_person(p, q, team_names, strict) for q in c):
-                    c.append(p)
-                    break
-            else:
-                clusters.append([p])
-        for c in clusters:
-            if len(c) == 1:
-                out.append(c[0])
-            else:
-                out.append(combine_player(c, team_names))
-                merged_rows += len(c) - 1
-
-    print(f"  + merged duplicates: {merged_rows} rows folded, {len(players)} -> {len(out)} players")
+        merged = combine_player(group, lookup)
+        if logs is not None:
+            games = distinct_games(logs.pop(p["id"], []) for p in group)
+            if games:
+                logs[merged["id"]] = games
+        if journal is not None:
+            journal.append({"kept": merged["slug"], "members": [p["slug"] for p in group],
+                            "evidence": [d["reasons"] for d in decisions
+                                         if d["a_index"] in indices and d["b_index"] in indices]})
+        out.append(merged)
+    print(f"  + merged duplicates: {len(players)-len(out)} folded, {len(deferred)} deferred")
     return out
 
 
@@ -2460,7 +2499,8 @@ def main():
     teams.sort(key=lambda t: (t["leagueId"], t["name"]))
     players.sort(key=lambda p: (p["leagueId"], p["name"]))
 
-    players = merge_players(players, teams)
+    # Resolve careers only after all enrichment has supplied IDs, DOBs and affiliations.
+    identity.unique_ids(players, {})
 
     # make profile URLs unique across schools / leagues.
     # the plain slug goes to the most substantial profile: with two "Hunter Smith"s the
@@ -2493,6 +2533,7 @@ def main():
     dataset = {
         "meta": {
             "generated": date.today().isoformat(),
+            "separatePhases": True,
             "dataset": "Real data — NCAA Division I, MCLA, PLL, and the Canadian box pyramid (Jr A to Sr A, NLL)",
             "season": "2026",
             "sources": [

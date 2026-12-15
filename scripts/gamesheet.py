@@ -197,9 +197,13 @@ class GameSheet:
             with open(path) as f:
                 return json.load(f)
         value = loader()
-        if value is not None:
+        if value:
             with open(path, "w") as f:
                 json.dump(value, f)
+        elif os.path.exists(path):
+            print(f"GameSheet {name}: refresh unavailable, keeping cached data")
+            with open(path) as f:
+                return json.load(f)
         return value
 
     # ------------------------------------------------------------------- reads
@@ -282,3 +286,26 @@ if __name__ == "__main__":
     print(f"{len(leagues)} leagues indexed")
     for lid, row in list(leagues.items())[:5]:
         print(" ", lid, row.get("title"))
+
+
+def player_source(row):
+    key = str(row.get("id") or "")
+    return f"gamesheet:{key}" if key.isdigit() else ""
+
+
+def match_row(row, candidates, team_by_id, year=None):
+    """A DOB may corroborate a name, but by itself never identifies a person."""
+    from player_identity import match_import, remember
+    clubs = {norm(t.get("title", "")).replace(" ", "") for t in row.get("teams", [])}
+    clubs.discard("")
+    tids = {tid for p in candidates for tid in {p["teamId"]} | {s["teamId"] for s in p["seasons"]}
+            if any(norm(team_by_id.get(tid, {}).get(k, "")).replace(" ", "") in clubs
+                   for k in ("name", "shortName"))}
+    source = player_source(row)
+    player = match_import(candidates, name_key(full_name(row)), tids, year=year,
+                          source=source, dob=(row.get("birthdate") or "")[:10])
+    if not player:
+        return None, None
+    remember(player, source)
+    held = tids & ({player["teamId"]} | {s["teamId"] for s in player["seasons"]})
+    return player, next(iter(held)) if len(held) == 1 else None

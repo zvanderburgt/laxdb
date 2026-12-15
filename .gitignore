@@ -27,3 +27,6 @@ public/seasons.wire.json
 
 # scratch work: probes, fixtures, screenshots (scripts/db-failure-probe.mjs caches payloads here)
 .scratch/
+
+# Python bytecode
+__pycache__/

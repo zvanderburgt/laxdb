@@ -16,6 +16,7 @@ HTML again.
 from __future__ import annotations
 
 import argparse
+from player_identity import match_import
 import glob
 import html as htmllib
 import json
@@ -45,7 +46,7 @@ POSITIONS = {
 # page column -> season field
 STATS = {
     "GP": "gp", "G": "g", "A": "a", "PTS": "pts", "PIM": "pen",
-    "SOG": "sh", "SHG": "shg", "PPG": "ppg", "PPA": "ppa",
+    "SH": "sh", "SHG": "shg", "PPG": "ppg", "PPA": "ppa",
 }
 
 
@@ -220,19 +221,20 @@ def main():
             season_row = {
                 "season": season, "teamId": team_id, "leagueId": league, "type": "regular",
                 "gp": stats.get("gp", 0), "gs": 0, "g": stats.get("g", 0), "a": stats.get("a", 0),
-                "pts": stats.get("pts", 0), "sh": stats.get("sh", 0), "gb": 0, "to": 0,
-                "ct": 0, "foW": 0, "foA": 0, "pen": stats.get("pen", 0), "min": 0,
+                "pts": stats.get("pts", 0), "sh": stats.get("sh") if args.reparse else None, "gb": None, "to": None,
+                "ct": None, "foW": None, "foA": None, "pen": stats.get("pen", 0), "min": 0,
                 "ga": 0, "sv": 0, "w": 0, "l": 0,
             }
 
             candidates = by_player.get(name_key(row["name"]), [])
-            match = next(
-                (p for p in candidates if any(s["teamId"] == team_id for s in p["seasons"])),
-                None,
-            )
+            match = match_import(candidates, clean_name(row["name"]), {team_id}, year=season)
+            if candidates and not match:
+                skipped_team += 1
+                continue
             if match:
                 exists = next(
-                    (s for s in match["seasons"] if s["season"] == season and s["teamId"] == team_id),
+                    (s for s in match["seasons"] if s["season"] == season and s["teamId"] == team_id
+                     and s["leagueId"] == league and s["type"] == "regular"),
                     None,
                 )
                 if exists:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Commit today's refreshed data to git and push it to origin.
 
-The daily refresh rewrites three generated files under public/. This commits them
+The daily refresh rewrites four generated files under public/. This commits them
 so the repo history matches what was deployed, with one deliberate exception:
 
   public/data.json is a 23 MB single-line JSON. Its "meta.generated" date changes
@@ -26,7 +26,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_FILES = ["public/data.json", "public/rankings.json", "public/rankings-history.json"]
+DATA_FILES = ["public/data.json", "public/games.json", "public/rankings.json", "public/rankings-history.json"]
 GENERATED_RE = re.compile(rb'"generated":"[0-9-]*"')
 FETCHED_RE = re.compile(rb'"fetched":"[0-9-]*"')
 

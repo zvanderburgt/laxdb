@@ -7,7 +7,7 @@ import unicodedata
 from itertools import combinations
 from typing import Any
 
-COLLEGE_LEAGUES = {"ncaa-d1", "mcla"}
+COLLEGE_LEAGUES = {"ncaa-d1", "ncaa-d2", "ncaa-d3", "mcla"}
 PRO_LEAGUES = {"pll", "nf-nll", "nf-msl", "nf-wla", "nf-osl"}
 STRICT_PRO_LEAGUES = {"pll", "nf-nll", "nf-msl"}
 BOX_FAMILIES = {"rmll", "ontario", "bc", "west"}
@@ -42,6 +42,8 @@ def source_identities(player: dict[str, Any]) -> set[str]:
     match = re.fullmatch(r"p-gs-(\d+)", pid)
     if match:
         found.add(f"gamesheet:{match.group(1)}")
+    if re.fullmatch(r"p-nf-[0-9]+", pid):
+        found.add("netfront:" + pid[5:])
     for value in player.get("sourceIdentities") or []:
         if isinstance(value, str) and ":" in value:
             found.add(value)
@@ -291,10 +293,28 @@ def evaluate_pair(a: dict[str, Any], b: dict[str, Any],
         cannot_link = True
         return result("reject", 0)
 
+    # A later pass must still check the original members. Otherwise a combined
+    # career can bridge two people whose direct pair was rejected on the first pass.
+    if a.get("identityMembers") or b.get("identityMembers"):
+        for x in a.get("identityMembers") or [a]:
+            for y in b.get("identityMembers") or [b]:
+                if evaluate_pair(x, y, teams, franchises, name_count)["decision"] != "auto_merge":
+                    reasons.append("cluster_pairwise_auto_merge_required")
+                    return result("review", 70)
+
+    if provider_conflict(a, b):
+        vetoes.append("conflicting_provider_ids")
+        cannot_link = True
+        return result("review", 65)
+
+    left, right = ({season_key(s): s for s in p.get("seasons", [])} for p in (a, b))
+    common = left.keys() & right.keys()
+    if any(line(left[k]) != line(right[k]) for k in common):
+        reasons.extend(["overlapping_club_season", "conflicting_season_lines"])
+        return result("review", 74)
     if ids:
         reasons.append("exact_provider_id")
-        reasons.extend(bio_reasons)
-        return result("auto_merge", 100)
+        return with_bio("auto_merge", 100)
     if not same_name:
         reasons.append("name_mismatch")
         return result("reject", 0)
@@ -306,13 +326,19 @@ def evaluate_pair(a: dict[str, Any], b: dict[str, Any],
     # control case that motivated conservative matching. Provider/DOB evidence above can
     # override this heuristic; club-only evidence cannot.
     for league in COLLEGE_LEAGUES:
-        if years(a, league) & years(b, league):
+        if any(k[2] == league and l[2] == league and k[0] == l[0] and k[1] != l[1]
+               for k in left for l in right):
             vetoes.append("college_namesake_window")
             cannot_link = True
             return result("reject", 0)
 
     if a.get("id") == b.get("id"):
         reasons.append("internal_id_collision")
+    substantial = [k for k in common if (left[k].get("gp") or 0) >= 5
+                   and all(v is not None for v in line(left[k]))]
+    if len({k[0] for k in substantial}) >= 2 or any(left[k]["pts"] >= 5 for k in substantial):
+        reasons.append("same_team_season_stat_line")
+        return with_bio("auto_merge", 95)
     if overlap and shared_club:
         reasons.append("overlapping_club_season")
         return with_bio("review", 75)
@@ -388,7 +414,8 @@ def plan_auto_clusters(players: list[dict[str, Any]], decisions: list[dict[str, 
         (d["a_index"], d["b_index"]): d
         for d in decisions
     }
-    clusters: list[list[int]] = [[index] for index in range(len(players))]
+    clusters = {index: [index] for index in range(len(players))}
+    owner = list(range(len(players)))
     deferred: list[dict[str, Any]] = []
     ordered = sorted(
         (d for d in decisions if d["decision"] == "auto_merge"),
@@ -396,7 +423,7 @@ def plan_auto_clusters(players: list[dict[str, Any]], decisions: list[dict[str, 
     )
 
     def cluster_of(index: int) -> int:
-        return next(i for i, cluster in enumerate(clusters) if index in cluster)
+        return owner[index]
 
     for candidate in ordered:
         left_index, right_index = candidate["a_index"], candidate["b_index"]
@@ -423,11 +450,12 @@ def plan_auto_clusters(players: list[dict[str, Any]], decisions: list[dict[str, 
             )
             deferred.append(vetoed)
             continue
+        for index in clusters[right_cluster]:
+            owner[index] = left_cluster
         clusters[left_cluster].extend(clusters[right_cluster])
         clusters[left_cluster].sort()
         del clusters[right_cluster]
-    clusters.sort(key=lambda cluster: cluster[0])
-    return clusters, deferred
+    return sorted(clusters.values(), key=lambda c: c[0]), deferred
 
 
 def load_franchises(payload: dict[str, Any]) -> dict[str, str]:
@@ -437,3 +465,117 @@ def load_franchises(payload: dict[str, Any]) -> dict[str, str]:
             if item.get("teamId"):
                 result[item["teamId"]] = group["id"]
     return result
+
+
+def season_key(row):
+    return (str(row["season"]), row["teamId"], row["leagueId"], row.get("type", "regular"))
+
+
+def line(row):
+    return tuple(row.get(k) for k in ("gp", "g", "a", "pts"))
+
+
+def provider_conflict(a, b):
+    """Different NetFront/PLL accounts must be investigated before combining careers."""
+    for prefix in ("netfront:", "pll:"):
+        left, right = ({i for i in source_identities(p) if i.startswith(prefix)} for p in (a, b))
+        if left and right and left.isdisjoint(right):
+            return True
+    return False
+
+
+def match_import(candidates, name, teams, *, dob="", source="", position="", year=None):
+    """Resolve a single incoming observation. Ties never depend on input order."""
+    eligible = []
+    incoming = {"name": name, "dob": dob, "sourceIdentities": [source] if source else []}
+    for p in candidates:
+        if not name_key(name) or name_key(p["name"]) != name_key(name):
+            continue
+        if dob and p.get("dob") and p["dob"] != dob or provider_conflict(p, incoming):
+            continue
+        if position and p.get("position") and (position == "G") != (p["position"] == "G"):
+            continue
+        exact = bool(source and source in source_identities(p))
+        birth = bool(dob and dob == p.get("dob"))
+        shared = set(teams) & career_teams(p)
+        if not (exact or birth or shared):
+            continue
+        dated = any(s["teamId"] in shared and str(s["season"]) == str(year)
+                    for s in p.get("seasons", []))
+        if year and not (exact or birth or dated):
+            dates = years(p)
+            if not dates or min(abs(int(year) - y) for y in dates) > 6:
+                continue
+        eligible.append(((exact, birth, dated, bool(shared)), p))
+    best = max((score for score, _ in eligible), default=None)
+    winners = [p for score, p in eligible if score == best]
+    return winners[0] if len(winners) == 1 else None
+
+
+def remember(player, source=""):
+    ids = source_identities(player)
+    if source:
+        ids.add(source)
+    if ids:
+        player["sourceIdentities"] = sorted(ids)
+
+
+def unique_ids(players, logs):
+    """Keep existing routes. Never assign an ambiguous game log to either namesake."""
+    import hashlib
+    from collections import defaultdict
+    groups = defaultdict(list)
+    for p in players:
+        remember(p)
+        groups[p["id"]].append(p)
+    reserved = set(groups)
+    for pid, group in groups.items():
+        if len(group) < 2:
+            continue
+        if pid in logs:
+            raise ValueError(f"Ambiguous game log {pid}")
+        def fingerprint(p):
+            return repr((sorted(source_identities(p)), p.get("slug"), p.get("position"),
+                         sorted(career_teams(p)), sorted(years(p))))
+        for p in sorted(group, key=fingerprint)[1:]:
+            suffix = hashlib.sha256(fingerprint(p).encode()).hexdigest()[:12]
+            new = f"{pid}-{suffix}"
+            if new in reserved:
+                raise ValueError(f"Indistinguishable records for {pid}")
+            reserved.add(new)
+            p["id"] = new
+
+
+def decisions_for(players, teams, franchises):
+    from collections import Counter
+    counts = Counter(name_key(p["name"]) for p in players)
+    for i, j in candidate_pairs(players):
+        d = evaluate_pair(players[i], players[j], teams, franchises, counts[name_key(players[i]["name"])])
+        yield dict(d, a_index=i, b_index=j)
+
+
+def roster_match(candidates, name, club, league, teams, year=None):
+    """Only an unambiguous spelling of a club in this league can supply a bio."""
+    key = name_key(club)
+    if not key:
+        return None
+    ids = {s["teamId"] for p in candidates for s in p["seasons"]
+           if s["leagueId"] == league and (not year or str(s["season"]) == str(year))
+           and key in {name_key(teams.get(s["teamId"], {}).get(k, "")) for k in ("name", "shortName")}}
+    if len(ids) != 1:
+        return None
+    eligible = [p for p in candidates if any(
+        s["teamId"] in ids and s["leagueId"] == league and (not year or str(s["season"]) == str(year))
+        for s in p["seasons"])]
+    return match_import(eligible, name, ids, year=year)
+
+
+def identity_members(p):
+    if p.get("identityMembers"):
+        return p["identityMembers"]
+    fields = ("id", "name", "position", "dob", "teamId", "leagueId", "sourceIdentities",
+              "birthplace", "heightIn", "weightLb", "classYear", "hand", "highSchool")
+    member = {k: p[k] for k in fields if p.get(k)}
+    member["seasons"] = [{k: s.get(k) for k in ("season", "teamId", "leagueId", "type", "gp", "g", "a", "pts")}
+                         for s in p["seasons"]]
+    return [member]

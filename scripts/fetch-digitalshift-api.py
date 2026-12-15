@@ -34,6 +34,7 @@ each site's `window.config`.
 from __future__ import annotations
 
 import argparse
+from player_identity import roster_match, remember
 import json
 import os
 import re
@@ -231,8 +232,12 @@ def collect(league_id: str, refresh: bool) -> dict[str, dict[str, list[dict]]]:
         if clubs:
             seasons[season["season"]] = clubs
             n_seasons += 1
+    if not seasons:
+        raise RuntimeError(f"{site}: no usable rosters")
     os.makedirs(CACHE, exist_ok=True)
-    json.dump({"site": site, "seasons": seasons}, open(path, "w"))
+    with open(path + ".tmp", "w") as cache:
+        json.dump({"site": site, "seasons": seasons}, cache)
+    os.replace(path + ".tmp", path)
     return seasons
 
 
@@ -311,49 +316,38 @@ def main() -> int:
                 club = norm(club_name)
                 rows_total += len(rows)
                 for row in rows:
-                    for p in by_name.get(name_key(row["name"]), []):
-                        # identity: the club must already be in this player's career in
-                        # this league, and in this season when the roster names one
-                        on_league = [s for s in p["seasons"]
-                                     if team_by_id.get(s["teamId"], {}).get("leagueId") == league_id
-                                     and (not year or s.get("season") == year)]
-                        if not on_league:
-                            continue
-                        held = set()
-                        for s in on_league:
-                            t = team_by_id.get(s["teamId"]) or {}
-                            held |= {norm(t.get("name", "")), norm(t.get("shortName", ""))}
-                        squashed = {n.replace(" ", "") for n in held}
-                        if not (club in held or {club.replace(" ", "")} & squashed
-                                or any(n and (n in club or club in n) for n in held)):
-                            continue
-                        hits += 1
-                        if not p.get("heightIn") and inches(row["height"]):
-                            p["heightIn"] = inches(row["height"])
-                            filled["heightIn"] += 1
-                        if not p.get("weightLb") and pounds(row["weight"]):
-                            p["weightLb"] = pounds(row["weight"])
-                            filled["weightLb"] += 1
-                        city = (row["hometown"] or "").strip()
-                        if city and not (p.get("birthplace") or {}).get("city"):
-                            bp = dict(p.get("birthplace") or {"city": "", "state": "", "country": ""})
-                            bp["city"] = city
-                            bp["country"] = bp.get("country") or "CAN"
-                            p["birthplace"] = bp
-                            filled["birthplace"] += 1
-                        if not p.get("hand") and hand_of(row["shoots"]):
-                            p["hand"] = hand_of(row["shoots"])
-                            filled["hand"] += 1
-                        # seasons are walked newest first and the guard is "empty only",
-                        # so the number stamped is the newest one we have for that player
-                        if not p.get("jersey") and row["jersey"].isdigit():
-                            p["jersey"] = int(row["jersey"])
-                            filled["jersey"] += 1
-                        if args.photos and not p.get("photo") and row["player_id"] \
-                                and p["id"] not in seen_photos:
-                            seen_photos.add(p["id"])
-                            photo_todo.append((p, row["player_id"]))
-                        break
+                    p = roster_match(by_name.get(name_key(row["name"]), []), row["name"],
+                                     club_name, league_id, team_by_id, year)
+                    if not p:
+                        continue
+                    if row.get("player_id"):
+                        remember(p, f"digitalshift:{league_id}:{row['player_id']}")
+                    hits += 1
+                    if not p.get("heightIn") and inches(row["height"]):
+                        p["heightIn"] = inches(row["height"])
+                        filled["heightIn"] += 1
+                    if not p.get("weightLb") and pounds(row["weight"]):
+                        p["weightLb"] = pounds(row["weight"])
+                        filled["weightLb"] += 1
+                    city = (row["hometown"] or "").strip()
+                    if city and not (p.get("birthplace") or {}).get("city"):
+                        bp = dict(p.get("birthplace") or {"city": "", "state": "", "country": ""})
+                        bp["city"] = city
+                        bp["country"] = bp.get("country") or "CAN"
+                        p["birthplace"] = bp
+                        filled["birthplace"] += 1
+                    if not p.get("hand") and hand_of(row["shoots"]):
+                        p["hand"] = hand_of(row["shoots"])
+                        filled["hand"] += 1
+                    # seasons are walked newest first and the guard is "empty only",
+                    # so the number stamped is the newest one we have for that player
+                    if not p.get("jersey") and row["jersey"].isdigit():
+                        p["jersey"] = int(row["jersey"])
+                        filled["jersey"] += 1
+                    if args.photos and not p.get("photo") and row["player_id"] \
+                            and p["id"] not in seen_photos:
+                        seen_photos.add(p["id"])
+                        photo_todo.append((p, row["player_id"]))
         print(f"  {league_id:<14}{len(names):>3} seasons {len(clubs_seen):>3} clubs "
               f"{rows_total:>5} rows {len(bio_seasons):>3} with bios {hits:>5} matched")
         if bio_seasons:

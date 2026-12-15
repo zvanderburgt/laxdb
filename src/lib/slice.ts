@@ -22,7 +22,7 @@ export type PlayerSlice = {
   games: GameRow[];
   playerCount?: number;
   span?: [string, string];
-  meta?: { generated?: string; season?: string; sources?: string[] } | null;
+  meta?: { generated?: string; season?: string; sources?: string[]; playerAliases?: Record<string, string> } | null;
   counts: { peerPool: number; groupPool: number; mates: number };
 };
 

@@ -141,7 +141,7 @@ function assertCoverage(label, source, spec, ignore = []) {
 
 assertCoverage("leagues", data.leagues, TABLES.leagues);
 assertCoverage("teams", data.teams, TABLES.teams);
-assertCoverage("players", data.players, TABLES.players, ["seasons"]);
+assertCoverage("players", data.players, TABLES.players, ["seasons", "sourceIdentities", "identityMembers"]);
 assertCoverage("seasons", data.players.flatMap((p) => p.seasons ?? []), TABLES.seasons);
 
 const snapshots = [
@@ -189,10 +189,11 @@ if (existsSync(gamesPath)) {
     return best;
   };
 
-  // data.json's player ids are not unique (four collisions), and the log is keyed by id, so the first
-  // record wins — the same record the id-based lookups on the page would reach
   const slugById = new Map();
-  for (const p of data.players) if (!slugById.has(p.id)) slugById.set(p.id, p.slug);
+  for (const p of data.players) {
+    if (slugById.has(p.id) && logs[p.id]) die("ambiguous player game log", p.id);
+    slugById.set(p.id, p.slug);
+  }
 
   for (const [playerId, games] of Object.entries(logs)) {
     const slug = slugById.get(playerId);
@@ -262,6 +263,9 @@ const AUX = [
   ["franchises", "public/franchises.json"],
 ];
 const auxSnapshots = [];
+const identities = Object.fromEntries(data.players.filter(p => p.sourceIdentities?.length || p.identityMembers)
+  .map(p => [p.id, { sources: p.sourceIdentities, members: p.identityMembers }]));
+if (Object.keys(identities).length) auxSnapshots.push({ key: "player-identities", body: identities });
 for (const [key, file] of AUX) {
   const filePath = process.env.LAXDB_AUX_DIR ? `${process.env.LAXDB_AUX_DIR}/${file.split("/").pop()}` : file;
   if (!existsSync(filePath)) continue;

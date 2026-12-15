@@ -101,9 +101,9 @@ def main():
         if not domain:
             continue
         photos = {}
-        for path in ("/sports/mens-lacrosse/roster/2026", "/sports/mens-lacrosse/roster"):
+        for url in (imp.school_stats.url(domain, "roster", 2026), imp.school_stats.url(domain, "roster")):
             try:
-                raw, ctype = get("https://" + domain + path)
+                raw, ctype = get(url)
             except Exception:
                 continue
             if "html" not in ctype:

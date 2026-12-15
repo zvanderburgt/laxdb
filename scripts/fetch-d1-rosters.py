@@ -19,6 +19,7 @@ already hold is never overwritten by a roster page.
 from __future__ import annotations
 
 import argparse
+import school_stats
 import importlib.util
 import json
 import os
@@ -55,7 +56,7 @@ def url_variants(site: str, season: int) -> list[str]:
     """Sidearm sites mostly use /roster/<year>; a few want the academic span."""
     tail = str(season + 1)[-2:]
     return [
-        f"https://{site}/sports/mens-lacrosse/roster/{season}",
+        school_stats.url(site, "roster", season),
         f"https://{site}/sports/mens-lacrosse/roster/{season}-{tail}",
         f"https://{site}/sports/mlax/roster/{season}",
     ]
@@ -75,7 +76,7 @@ def page(imp, site: str, season: int, refresh: bool) -> str | None:
             html = imp.get(url)
         except Exception:  # noqa: BLE001
             continue
-        if html and len(html) > 20_000:
+        if html and len(html) > 20_000 and imp.parse_roster_page(html):
             os.makedirs(CACHE, exist_ok=True)
             with open(stem + ".html", "w") as f:
                 f.write(html)
@@ -98,14 +99,19 @@ def main():
     ap.add_argument("--only", help="limit to one school slug or domain")
     ap.add_argument("--refresh", action="store_true")
     ap.add_argument("--no-photos", action="store_true")
+    ap.add_argument("--data", default=DATA)
+    ap.add_argument("--extra-only", action="store_true")
     args = ap.parse_args()
 
     imp = importer()
+    imp.USE_CACHE = not args.refresh
     seasons = tuple(args.season) if args.season else DEFAULT_SEASONS
-    with open(DATA) as f:
+    with open(args.data) as f:
         data = json.load(f)
 
-    schools = [(name, site) for name, site, *_ in imp.SCHOOLS]
+    schools = [] if args.extra_only else [(name, site) for name, site, *_ in imp.SCHOOLS]
+    team_ids = {t["name"]: t["id"] for t in data["teams"] if t["leagueId"].startswith("ncaa-")}
+    schools.extend((name, site) for _, _, name, site in school_stats.EXTRA if name in team_ids)
     if args.only:
         needle = args.only.lower()
         schools = [s for s in schools if needle in s[0].lower() or needle in s[1].lower()]
@@ -124,7 +130,7 @@ def main():
                              "classYear", "photo")}
     pages = matched = 0
     for name, site in schools:
-        team_id = f"t-{imp.slugify(name)}"
+        team_id = team_ids.get(name, f"t-{imp.slugify(name)}")
         for season in seasons:
             html = page(imp, site, season, args.refresh)
             if not html:
@@ -137,11 +143,14 @@ def main():
             here = on_team.get((team_id, str(season)), set())
             hits = 0
             for key, bio in roster.items():
-                for player in by_name.get(key, []):
-                    if player["id"] not in here:
-                        continue
+                matches = [p for p in by_name.get(key, []) if p["id"] in here]
+                if len(matches) == 1:
+                    player = matches[0]
                     hits += 1
                     matched += 1
+                    if player.get("position") == "R" and bio.get("position"):
+                        player["position"] = bio["position"]
+                        player["positionName"] = imp.POS_NAME.get(bio["position"], bio["position"])
                     if (bio.get("heightIn") or 0) > 0 and not player.get("heightIn"):
                         player["heightIn"] = bio["heightIn"]
                         filled["heightIn"] += 1
@@ -185,9 +194,9 @@ def main():
     if not args.apply:
         print("  dry run — pass --apply to write")
         return 0
-    with open(DATA, "w") as f:
+    with open(args.data, "w") as f:
         json.dump(data, f, separators=(",", ":"))
-    print(f"  wrote {DATA}")
+    print(f"  wrote {args.data}")
     return 0
 
 

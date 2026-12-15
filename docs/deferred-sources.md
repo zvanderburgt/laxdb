@@ -3,49 +3,30 @@
 Sources we deliberately skipped. Each entry records what failed, what was tried, and
 what would unblock it — so a future pass doesn't re-run the same dead ends.
 
-Last reviewed: 2026-11-12
+Last reviewed on 2026-12-15. See [the ingestion runbook](ingestion.md) for checks and recovery.
 
----
+## GameSheet
 
-## GameSheet (gamesheetstats.com)
+Availability varies by host. A direct request for the OJLL standings returned 403 during
+the December review. Use the saved league exports when live standings are unavailable.
+The enrichment client retains a usable cached response after an unsuccessful refresh.
+The availability of bios, statistics and handedness differs by field and league.
 
-**Status:** not used. Blocked from this host by a Cloudflare Turnstile interstitial
-(`🐴 Just a moment…`), both over plain HTTP and in a real headless Chromium session.
+## School statistics
 
-**Why it mattered:** GameSheet hosts several Canadian junior and minor box leagues.
+The 2026 dataset already had basic lines for these schools. The school and conference
+adapters now supplement those lines with detailed statistics.
 
-**Why it is not a blocker right now:** stats.netfrontsports.com carries the same
-ladder — BCJALL, OJLL, OJBLL, **OJCL (Junior C)**, PNWJLL, TOJLL, WCJLL, RMLL Jr A/B
-Tier I & II, Senior A/B, and the NLL — in plain server-rendered HTML. The GameSheet
-data we wanted is already in the dataset under different league IDs.
+| School | Verified source |
+| --- | --- |
+| VMI | [Overall statistics](https://vmikeydets.com/sports/lacrosse/stats/2026) |
+| Virginia | [Combined report](https://static.virginiasports.com/pdfs/m-lax/2026/Combined.pdf) |
+| Notre Dame | [Season report](https://fightingirish.com/documents/2c6ab398-0a53-4ff7-b797-37a260188506.pdf) and [roster](https://fightingirish.com/sports/mlax/roster/season/2025-26) |
+| Penn State | [Big Ten](https://www.bigten.org/teamstats.aspx?path=mlax&school=psu&year=2026) and three [school box scores](https://gopsusports.com/sports/mens-lacrosse/schedule/season/2026) |
+| Harvard | [Ivy League](https://ivyleague.com/teamstats.aspx?path=mlax&school=harvard&year=2026) |
 
-**If a league turns out to be GameSheet-only, the options are:**
-- A residential/mobile proxy with a stealth browser profile (fragile, likely ToS
-  violation; only worth it for a league with real demand).
-- Manual export: open the league in Firefox, save the players page, hand the HTML over.
-- Ask the league for a data feed — junior leagues are usually happy to share.
-
----
-
-## Four D1 athletics sites with a different stats URL
-
-**Status:** configured but not imported — the season segment is not `/sports/mens-lacrosse/stats/<year>`.
-
-| School | Domain | What the site does |
-| --- | --- | --- |
-| Notre Dame | und.com → fightingirish.com | `und.com` now 404s and redirects to `fightingirish.com`; that host also 404s `/sports/mens-lacrosse` and `/stats/2026` |
-| Virginia | virginiasports.com | `/sports/mlax/` and `/sports/mens-lacrosse/stats/<year>` both 404 |
-| Penn State | gopsusports.com | `/sports/mens-lacrosse` loads, `/sports/mens-lacrosse/stats` returns a JS shell with zero tables |
-| VMI | vmisports.com | sport page 404s; the athletics site may live on another host |
-
-**Fixed:** Princeton was listed as `goprinceton.com`, which does not exist. The real host is
-`goprincetontigers.com`, and its stats page parses normally (51 players, full stat lines).
-
-**What would unblock it:** read the season links off each site's `/stats` index (they use a
-`2025-26` style segment) and add a per-school URL template. The parser itself already handles
-their tables — this is a URL-mapping job, not a parsing one.
-
----
+The PDFs and Penn State supplements are specific to 2026. Verify the next season's
+reports and reconcile totals before adding links in the school adapter.
 
 ## Digitalshift (BCJALL, WCJLL, TOJLL, PNWJLL, RMLL, WLA)
 
@@ -134,33 +115,16 @@ Christian Tomei  North  Adelphi  23  Junior  1st Team GOY
 ```
 
 The D1 sheet (imported) instead prints "Player School Class Position" under team headings, so a
-D2/D3 parser needs its own column map per position group. Those players are also outside our
-current coverage, which is D1 only.
+D2/D3 parser needs its own column map per position group. Division II and III honors still need their own parser.
 
 ---
 
 ## NCAA Division II and III full rosters
 
-**Status:** not used beyond leaderboards.
-
-**What works:** `ncaa.com/stats/lacrosse-men/d2|d3/current/individual/<cat>` — top 50
-per category per division. No rosters, no per-player season history.
-
-**Blocker:** full rosters live on ~250 individual school sites, each on Sidearm or a
-bespoke platform with its own URL pattern. D1 worked because those domains are known;
-D2/D3 needs a school → athletics-domain map built and validated first.
-
-**Unblock plan:** assemble the domain list (Wikipedia infobox athletics sites, then
-validate each by fetching `/sports/mens-lacrosse/stats/<year>`), then reuse the D1
-Sidearm parser unchanged. Estimated +12k players.
-
----
-
-## Canadian leagues on the Digitalshift platform
-
-**Status:** superseded. `web.api.digitalshift.ca` serves Angular templates rather than
-data; the numeric endpoints are internal and the A–Z player index renders no clickable
-elements. Not worth further work while NetFront covers these leagues.
+NetFront supplies Division II history. The direct school imports cover Adelphi, Pace,
+Salisbury, RIT and Wesleyan. Additional programs need a verified domain and team ID in
+the school registry. Check that the site publishes full-season statistics and that the
+roster year agrees with the requested season before enabling a school.
 
 ---
 

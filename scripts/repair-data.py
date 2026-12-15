@@ -102,35 +102,16 @@ def main():
         if not any(x["slug"] == t["slug"] for x in teams):
             teams.append(t)
 
-    # 4. two people with one name on the same club in the same season were merged by
-    #    mistake; the extra rows become their own profile again
-    split = 0
-    clones = []
+    # A playoff line is a separate phase. Never clone a person to fix duplicate rows.
+    from player_identity import season_key
     for p in players:
-        seen = Counter((s["season"], s["teamId"]) for s in p["seasons"])
-        dup_keys = {k for k, n in seen.items() if n > 1}
-        if not dup_keys:
-            continue
-        keep, moved = [], []
-        used = set()
-        for s in p["seasons"]:
-            key = (s["season"], s["teamId"])
-            if key in dup_keys and key in used:
-                moved.append(s)
-            else:
-                keep.append(s)
-                if key in dup_keys:
-                    used.add(key)
-        if not moved:
-            continue
-        p["seasons"] = keep
-        clone = dict(p)
-        clone["seasons"] = moved
-        clone["id"] = f'{p["id"]}-b'
-        clone["slug"] = f'{p["slug"]}-b'
-        clones.append(clone)
-        split += 1
-    players.extend(clones)
+        seen = {}
+        for row in p["seasons"]:
+            key = season_key(row)
+            if key in seen and seen[key] != row:
+                raise ValueError(f"Conflicting rows for {p['slug']} {key}")
+            seen[key] = row
+        p["seasons"] = list(seen.values())
 
     # 5. empty duplicate team rows — the box import sometimes labels one club twice
     #    ("... Warriors T2" beside "... Warriors"), leaving a team row that no player calls
@@ -190,7 +171,7 @@ def main():
 
     print(f"clamped {neg} negative season values, {gneg} game-log values")
     print(f"merged {dup} duplicate team rows, added {len(added)} missing teams, "
-          f"retargeted {retarget} players, split {split} same-name merges")
+          f"retargeted {retarget} players")
     print(f"dropped {len(dead_teams)} empty duplicate team rows and {dead_rows} copied season rows"
           + (f": {", ".join(dead_teams)}" if dead_teams else ""))
     for t in added:

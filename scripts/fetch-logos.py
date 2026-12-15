@@ -100,6 +100,9 @@ def rasterise(pairs, viewport=240):
 
     _sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import cdp
+    if not os.path.exists(cdp.CHROME):
+        print("Chromium unavailable, retaining existing SVG assets")
+        return []
 
     async def _():
         out = []

@@ -158,7 +158,7 @@ export default function Players() {
         case "gb": return r.s.gb;
         case "ppg": return r.c.ppg;
         case "shp": return r.s.sh ? (r.s.g / r.s.sh) * 100 : 0;
-        case "fop": return r.s.foA ? (r.s.foW / r.s.foA) * 100 : 0;
+        case "fop": return r.s.foA && r.s.foW != null ? (r.s.foW / r.s.foA) * 100 : 0;
         case "svp": return r.s.sv + r.s.ga ? (r.s.sv / (r.s.sv + r.s.ga)) * 100 : 0;
       }
     };

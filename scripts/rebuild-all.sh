@@ -1,86 +1,73 @@
 #!/usr/bin/env bash
-# Full pipeline, in the only order that keeps the derived assets.
-#
-# A re-import rebuilds data.json from the school feeds, which resets `logo` and `photo`
-# back to whatever the old in-import parsers could find (210 logos, 1,312 headshots).
-# The top-up scripts below restore the full sets, so they must run after the import and
-# before the build.
-#
-#   ./scripts/rebuild-all.sh            # use the HTTP cache
-#   ./scripts/rebuild-all.sh --refresh  # refetch every page
+# Stage all ingestion and validate before replacing any public file.
+# --stage-only stops before promotion, database load, build and deployment.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
-echo "── import"
-python3 scripts/fetch-real-data.py "$@"
-
-echo "── netfront database (new competitions, 2012-2026 history, player ids)"
-# The export is a cache: club-seasons already in the JSONL are skipped, so a
-# refresh only happens when it is missing or the caller asked for one.
-if [[ ! -s .scratch/netfront-db.jsonl || " $* " == *" --refresh "* ]]; then
-  python3 scripts/fetch-netfront-db.py
-fi
-if [[ ! -s .scratch/netfront-bio.jsonl || " $* " == *" --refresh "* ]]; then
-  python3 scripts/fetch-netfront-bio.py
-fi
-# merges into data.json: must run before the bio/position passes so their
-# enrichment sees the players it creates
-python3 scripts/import-netfront-db.py --apply
-
-echo "── logos (school marks, SVG rasterised in Chromium)"
-python3 scripts/fetch-logos.py
-
-echo "── headshots (both Sidearm roster card templates)"
-python3 scripts/fetch-headshots.py
-
-echo "── D1 bios from archived per-season rosters (2022-2025)"
-python3 scripts/fetch-d1-rosters.py --apply || true
-
-echo "── box bios (GameSheet: dob, hometown, height/weight, jersey, photos, club logos)"
-python3 scripts/fetch-gamesheet.py --apply || true
-
-echo "── handedness + birth dates from Wikipedia lacrosse infoboxes"
-python3 scripts/fetch-wikipedia-hands.py --apply || true
-
-echo "── 2026 rosters from saved GameSheet league pages (data/gs-pages)"
-python3 scripts/import-gs-pages.py --apply || true
-
-echo "── repair (negatives, duplicate clubs, orphan teams)"
-python3 scripts/repair-data.py
-
-echo "── club renames (Wikipedia lineage, e.g. Elora Mohawks -> Elora Hawks)"
-python3 scripts/fetch-franchises.py --apply || true
-
-echo "── re-merge duplicates now that dobs and club identity are known"
-python3 scripts/merge-now.py
-
-echo "── box positions (Forward / Transition / Defense from GameSheet + Digitalshift)"
-python3 scripts/fetch-positions.py --apply
-
-echo "── previous-season records"
-python3 scripts/fetch-historical-results.py 2026 2025 2024 2023 || true
-python3 scripts/attach-history.py
-
-echo "── polls (skips cleanly if the browser fetch is unavailable)"
-python3 scripts/update-rankings.py || true
-
-echo "── scores"
-python3 scripts/fetch-scores.py 2026 2025 || true
-
-echo "── integrity check"
-python3 scripts/check-data.py
-
-echo "── postgres (the site reads only the database: this is what publishes the data)"
-node scripts/load-supabase.mjs
-
-echo "── editorial overrides (snapshot before the build: the site falls back to it)"
-python3 scripts/cms-snapshot.py || true
-
-echo "── admin API bundle (the API is deployed with the site)"
+root=$PWD
+refresh=()
+stage_only=false
+for arg in "$@"; do
+  case "$arg" in
+    --refresh) refresh=(--refresh) ;;
+    --stage-only) stage_only=true ;;
+    --no-photos) ;;
+    *) echo "Unknown option $arg" >&2; exit 2 ;;
+  esac
+done
+mkdir -p .scratch scripts/.cache
+stage=$(mktemp -d "$root/.scratch/rebuild.XXXXXXXX")
+echo "Staged rebuild at $stage"
+mkdir -p "$stage/scripts" "$stage/.scratch" "$stage/data"
+cp scripts/*.py "$stage/scripts/"
+cp -R public "$stage/"
+cp -R data/gs-* "$stage/data/"
+ln -s "$root/scripts/.cache" "$stage/scripts/.cache"
+if [[ -d scripts/.pylibs ]]; then ln -s "$root/scripts/.pylibs" "$stage/scripts/.pylibs"; fi
+(
+  cd "$stage"
+  python3 scripts/fetch-real-data.py "$@"
+)
+# The shared NetFront cache is independent of the staged publication.
+python3 scripts/fetch-netfront-db.py "${refresh[@]}"
+python3 scripts/fetch-netfront-bio.py "${refresh[@]}"
+(
+  cd "$stage"
+  python3 scripts/import-netfront-db.py --apply --source "$root/.scratch/netfront-db.jsonl" \
+    --bio "$root/.scratch/netfront-bio.jsonl"
+  python3 scripts/refresh-schools.py --apply --review-out .scratch/school-review.json "${refresh[@]}"
+  python3 scripts/fetch-logos.py
+  python3 scripts/fetch-headshots.py
+  python3 scripts/fetch-d1-rosters.py --apply "${refresh[@]}"
+  python3 scripts/fetch-d1-rosters.py --apply --extra-only --season 2026 "${refresh[@]}"
+  python3 scripts/import-gamesheet-season.py --apply "${refresh[@]}"
+  python3 scripts/fetch-gamesheet.py --apply "${refresh[@]}"
+  python3 scripts/import-gs-pages.py --apply
+  python3 scripts/fetch-digitalshift-api.py --apply "${refresh[@]}"
+  python3 scripts/fetch-wikipedia-hands.py --apply
+  python3 scripts/repair-data.py
+  python3 scripts/fetch-franchises.py --apply
+  python3 scripts/fetch-positions.py --apply
+  python3 scripts/merge-now.py --baseline "$root/public/data.json"
+  python3 scripts/fetch-historical-results.py 2026 2025 2024 2023
+  python3 scripts/attach-history.py
+  python3 scripts/update-rankings.py
+  python3 scripts/fetch-scores.py 2026 2025
+  python3 scripts/check-data.py --baseline "$root/public/data.json"
+  python3 scripts/audit-player-duplicates.py --no-legacy
+)
+LAXDB_DATA="$stage/public/data.json" LAXDB_GAMES="$stage/public/games.json" \
+  LAXDB_AUX_DIR="$stage/public" node scripts/load-supabase.mjs --dry-run
+if "$stage_only"; then exit 0; fi
+# Promote generated files only. Keep the previous publication for recovery.
+mkdir "$stage/previous"
+for entry in data.json games.json franchises.json scores.json history-results.json rankings.json rankings-history.json logos players; do
+  [[ -e "$stage/public/$entry" ]] || continue
+  if [[ -e "public/$entry" ]]; then mv "public/$entry" "$stage/previous/"; fi
+  mv "$stage/public/$entry" public/
+done
+python3 scripts/cms-snapshot.py
 node scripts/build-functions.mjs
-
-echo "── build"
 npm run build
-
-echo "── deploy"
+node scripts/load-supabase.mjs
+node scripts/bake-home-seed.mjs
 python3 scripts/deploy-netlify.py

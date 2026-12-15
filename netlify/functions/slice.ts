@@ -226,7 +226,14 @@ export default async function handler(req: Request): Promise<Response> {
   if (!slug) return new Response(JSON.stringify({ error: "slug required" }), { status: 400 });
 
   try {
-    const body = await slice(slug);
+    let body = await slice(slug);
+    if (!body) {
+      const [meta] = await rows<{ body: { playerAliases?: Record<string, string> } }>(
+        "snapshots?key=eq.meta&select=body&limit=1",
+      );
+      const canonical = meta?.body?.playerAliases?.[slug];
+      if (typeof canonical === "string") body = await slice(canonical);
+    }
     if (!body) return new Response(JSON.stringify({ error: "not found" }), { status: 404 });
     // one query per slug per cache window, the pattern meta.ts already uses for the shell
     return new Response(JSON.stringify(body), { headers: CACHE_HEADERS });

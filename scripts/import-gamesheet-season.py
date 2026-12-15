@@ -18,7 +18,7 @@ page alone never justifies a new player.
 
 Identity rules, same as everywhere else in this repo: a printed name is never enough on
 its own. A row attaches to an existing player when that player has the club anywhere in
-his career, or the same date of birth, or is the only holder of the name. Ambiguous
+his career, the same provider ID or the same date of birth. Ambiguous
 rows are reported, not guessed.
 """
 from __future__ import annotations
@@ -34,7 +34,8 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import positions  # noqa: E402
-from gamesheet import GameSheet, name_key, norm, parse_height, parse_weight  # noqa: E402
+import player_identity as identity
+from gamesheet import player_source, GameSheet, name_key, norm, parse_height, parse_weight  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "public", "data.json")
@@ -115,7 +116,9 @@ def stat_row(row: dict, season: str, team_id: str, league_id: str) -> dict:
     out["g"] = int(st.get("g") or 0)
     out["a"] = int(st.get("a") or 0)
     out["pts"] = int(st.get("pts") or out["g"] + out["a"])
-    out["sh"] = int(st.get("sog") or 0)
+    out["sh"] = int(st["shots"]) if st.get("shots") is not None else None
+    for key in ("gb", "to", "ct", "foW", "foA", "gs"):
+        out[key] = st.get(key)
     out["pen"] = int(st.get("pim") or 0)
     # goalie columns, when the row is a goalie
     if (st.get("min") or st.get("ga") is not None) and "sa" in st:
@@ -149,7 +152,7 @@ def main() -> int:
     for p in players:
         by_name[name_key(p["name"])].append(p)
     slugs = {p["slug"] for p in players}
-    by_dob = {p["dob"]: p for p in players if p.get("dob")}
+    owners = {i: p for p in players for i in identity.source_identities(p)}
 
     gs = GameSheet(cache_dir=CACHE, refresh=args.refresh)
     filled = defaultdict(int)
@@ -176,7 +179,10 @@ def main() -> int:
             continue
         for season_id in season_ids:
             info = gs.season_info(season_id) or {}
-            season = (info.get("start") or "")[:4] or str(season_id)
+            season = (info.get("start") or "")[:4]
+            if not re.fullmatch(r"20\d{2}", season):
+                print(f"Skipping GameSheet {season_id}: no confirmed year")
+                continue
             rows = gs.players(season_id, limit=5000)
             stats_seen = matched = created = added = 0
             ambiguous = []
@@ -189,32 +195,13 @@ def main() -> int:
                 dob = (row.get("birthdate") or "")[:10]
                 name = row_name(row)
                 cands = by_name.get(name_key(name), [])
-                player = None
-                if len(cands) == 1:
-                    player = cands[0]
-                elif len(cands) > 1:
-                    same_dob = [p for p in cands if dob and p.get("dob") == dob]
-                    on_club = [p for p in cands
-                               if any(norm(teams.get(s["teamId"], {}).get("name", "")) == norm(club.get("title") or "")
-                                      for s in p["seasons"])]
-                    settled = same_dob or on_club
-                    if len(settled) > 1:
-                        # the holder who already carries a row for this very season is
-                        # the same person: two players do not share one season on a club
-                        have_row = [q for q in settled
-                                    if any(x.get("leagueId") == league_id and x.get("season") == season
-                                           for x in q["seasons"])]
-                        if len(have_row) == 1:
-                            settled = have_row
-                    if len(settled) == 1:
-                        player = settled[0]
-                    else:
-                        # several people share the name and neither the birth date nor the
-                        # club picks one out. Report it; never mint a new player here.
-                        ambiguous.append(f"{name} ({len(cands)} holders, {len(settled)} on evidence)")
-                        continue
-                elif dob and dob in by_dob:
-                    player = by_dob[dob]
+                source = player_source(row)
+                owner = owners.get(source)
+                player = identity.match_import([owner] if owner else cands, name_key(name),
+                                               {team_id}, dob=dob, source=source, year=season, position=position_of(row))
+                if (owner and not player) or not source:
+                    ambiguous.append(f"{name} (missing or conflicting provider ID)")
+                    continue
                 stats_seen += 1
                 if player is None:
                     if cands:
@@ -246,10 +233,13 @@ def main() -> int:
                     created += 1
                 else:
                     matched += 1
+                identity.remember(player, source)
+                owners[source] = player
                 # upsert the season row: a fuller line replaces a thinner one
                 new_row = stat_row(row, season, team_id, league_id)
                 existing = next((s for s in player["seasons"]
-                                 if s.get("leagueId") == league_id and s.get("season") == season), None)
+                                 if s.get("leagueId") == league_id and s.get("season") == season
+                                 and s["teamId"] == team_id and s["type"] == "regular"), None)
                 if existing is None:
                     player["seasons"].append(new_row)
                     added += 1
@@ -259,7 +249,6 @@ def main() -> int:
                 # bios: fill only what is empty
                 if not player.get("dob") and dob:
                     player["dob"] = dob
-                    by_dob[dob] = player
                     filled["dob"] += 1
                 if not player.get("heightIn") and parse_height(row.get("height") or ""):
                     player["heightIn"] = parse_height(row.get("height") or "")

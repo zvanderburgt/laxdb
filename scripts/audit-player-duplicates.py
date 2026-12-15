@@ -3,7 +3,7 @@
 
 Outputs a complete auto/review JSON plan plus a stratified Markdown review sheet.
 There is intentionally no --apply option. Player indices, not ids, identify records because
-some synthetic source ids collide in the current dataset.
+some older snapshots contain repeated synthetic IDs.
 """
 from __future__ import annotations
 
@@ -239,7 +239,7 @@ def main() -> int:
         f"- Strong matches: **{len(auto):,}**",
         f"- Needs review: **{len(review):,}** ({len(goalie_review):,} goalie/skater)",
         f"- Rejected: **{len(rejected):,}**",
-        f"- Current-rule merges among candidates: **{summary['legacy_would_merge']:,}**",
+        f"- Legacy-rule merges among candidates: **{summary['legacy_would_merge']:,}**",
         f"- Cluster joins deferred by pairwise auto-merge checks: **{len(deferred):,}**",
         "",
     ]

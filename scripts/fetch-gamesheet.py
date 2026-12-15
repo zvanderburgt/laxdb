@@ -13,8 +13,7 @@ league sites and search; ids are not guessable (they are not sequential per leag
   python3 scripts/fetch-gamesheet.py --apply --only nf-ojbll
 
 Matching is conservative: a printed name *and* a club that appears on the
-GameSheet row. Where the two feeds name the same club differently ("Elora Hawks"
-vs "Elora Mohawks") the home town is accepted, but only when the name is unique.
+GameSheet row, a verified source ID, or a matching birth date.
 """
 from __future__ import annotations
 
@@ -24,7 +23,7 @@ import os
 import re
 import sys
 
-from gamesheet import GameSheet, full_name, name_key, norm, parse_height, parse_weight
+from gamesheet import match_row, GameSheet, full_name, name_key, norm, parse_height, parse_weight
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "public", "data.json")
@@ -133,13 +132,15 @@ def discover(gs: GameSheet) -> dict:
                 "start": season.get("start"),
             }
     os.makedirs(os.path.dirname(LEAGUE_MAP), exist_ok=True)
+    if not leagues:
+        return {}
     with open(LEAGUE_MAP, "w") as f:
         json.dump(leagues, f, indent=1)
     return leagues
 
 
 def load_map(gs: GameSheet) -> dict:
-    if os.path.exists(LEAGUE_MAP):
+    if os.path.exists(LEAGUE_MAP) and not gs.refresh:
         with open(LEAGUE_MAP) as f:
             return json.load(f)
     return discover(gs)
@@ -165,10 +166,10 @@ def same_club(data: dict, a: str, b: str) -> bool:
     ta, tb = teams.get(a), teams.get(b)
     if not ta or not tb:
         return a == b
-    if ta.get("franchise", {}).get("id") and ta["franchise"]["id"] == (tb.get("franchise") or {}).get("id"):
+    if (ta.get("franchise") or {}).get("id") and ta["franchise"]["id"] == (tb.get("franchise") or {}).get("id"):
         return True
     na, nb = norm(ta["name"]), norm(tb["name"])
-    return na == nb or na in nb or nb in na
+    return na == nb
 
 
 def season_year(season: dict) -> int | None:
@@ -177,7 +178,7 @@ def season_year(season: dict) -> int | None:
         value = str(season.get(key) or "")
         if value[:4].isdigit():
             return int(value[:4])
-    found = re.findall(r"(19|20)\d{2}", season.get("title") or "")
+    found = re.findall(r"(?:19|20)\d{2}", season.get("title") or "")
     return int(found[-1]) if found else None
 
 
@@ -202,56 +203,15 @@ def enrich_rows(rows: list[dict], data: dict, stats: dict, year: int | None = No
             stats["name_miss"] += 1
             continue
 
-        # squash spaces as well as punctuation: our feed says "JRA Raiders", GameSheet
-        # says "Jr. A Raiders", and neither contains the other verbatim
-        club_keys = {norm(t.get("title", "")) for t in (row.get("teams") or []) if t.get("title")}
-        club_squash = {k.replace(" ", "") for k in club_keys}
-        picked = None
-        matched_team = None
-        for cand in candidates:
-            career_teams = {cand["teamId"]} | {s["teamId"] for s in cand["seasons"]}
-            for tid in career_teams:
-                team = team_by_id.get(tid)
-                if not team:
-                    continue
-                names = {norm(team.get("shortName", "")), norm(team.get("name", ""))}
-                if names & club_keys or {n.replace(" ", "") for n in names} & club_squash:
-                    picked, matched_team = cand, tid
-                    stats["club_exact"] += 1
-                    break
-            if picked:
-                break
-        if picked is None and len(candidates) == 1:
-            # one player of this name and the club is one we hold, but it isn't in his
-            # career yet: that is exactly how a new club enters his record (Brinley
-            # Wilson's 2026 Elora Hawks season). Safe only because the name is unique.
-            tid = next(
-                (t["id"] for t in data["teams"]
-                 if {norm(t.get("shortName", "")), norm(t.get("name", ""))} & club_keys
-                 or {n.replace(" ", "") for n in (norm(t.get("shortName", "")), norm(t.get("name", "")))} & club_squash),
-                None,
-            )
-            if tid:
-                picked, matched_team = candidates[0], tid
-                stats["club_by_name"] += 1
-        if picked is None:
-            towns = {k.split(" ")[0] for k in club_keys if k}
-            near = [
-                cand
-                for cand in candidates
-                if (team := team_by_id.get(cand["teamId"]))
-                and norm(team.get("name", "")).split(" ")[0] in towns
-            ]
-            if len(near) == 1:
-                picked = near[0]
-                stats["club_town"] += 1
-        if picked is None:
+        picked, matched_team = match_row(row, candidates, team_by_id, year)
+        if not picked:
             stats["club_miss"] += 1
             continue
+        stats["club_exact"] += int(bool(matched_team))
 
         fields: dict[str, object] = {}
         if (row.get("birthdate") or "") and not picked.get("dob"):
-            fields["dob"] = row["birthdate"]
+            fields["dob"] = row["birthdate"][:10]
         hometown = (row.get("hometown") or "").strip()
         if hometown and not (picked.get("birthplace") or {}).get("city"):
             bp = dict(picked.get("birthplace") or {"city": "", "state": "", "country": ""})
@@ -270,7 +230,7 @@ def enrich_rows(rows: list[dict], data: dict, stats: dict, year: int | None = No
         if row.get("photoUrl") and not picked.get("photo"):
             fields["photoUrl"] = row["photoUrl"]
 
-        if with_seasons and year:
+        if with_seasons and year and matched_team:
             gs_stats = row.get("stats") or {}
             gp = int(gs_stats.get("gp") or 0)
             team_id = matched_team or picked["teamId"]
@@ -280,8 +240,7 @@ def enrich_rows(rows: list[dict], data: dict, stats: dict, year: int | None = No
             # had a 2026 RMLL one.
             held = any(
                 s["season"] == str(year)
-                and (s["leagueId"] == (team_by_id.get(team_id) or {}).get("leagueId")
-                     or same_club(data, s["teamId"], team_id))
+                and s.get("type") == "regular" and same_club(data, s["teamId"], team_id)
                 for s in picked["seasons"]
             )
             if gp and not held:
@@ -296,8 +255,8 @@ def enrich_rows(rows: list[dict], data: dict, stats: dict, year: int | None = No
                     "g": int(gs_stats.get("g") or 0),
                     "a": int(gs_stats.get("a") or 0),
                     "pts": int(gs_stats.get("pts") or 0),
-                    "sh": int(gs_stats.get("shots") or 0),
-                    "gb": 0, "to": 0, "ct": 0, "foW": 0, "foA": 0,
+                    "sh": int(gs_stats["shots"]) if gs_stats.get("shots") is not None else None,
+                    "gb": None, "to": None, "ct": None, "foW": None, "foA": None,
                     "pen": int(gs_stats.get("pim") or 0),
                     "min": 0, "ga": 0, "sv": 0, "w": 0, "l": 0,
                 }))
@@ -345,7 +304,8 @@ def absorb_season_rows(data: dict, rows: list[tuple[str, dict]], stats: dict):
         # summer box year sits beside a college year, and beside a junior field year
         if any(
             s["season"] == row["season"]
-            and (s["teamId"] == row["teamId"] or s["leagueId"] == row["leagueId"])
+            and s["teamId"] == row["teamId"] and s["leagueId"] == row["leagueId"]
+            and s["type"] == row["type"]
             for s in player["seasons"]
         ):
             stats["seasons_added"] -= 1
@@ -456,6 +416,7 @@ def main():
         "name_miss": 0, "club_exact": 0, "club_town": 0, "club_miss": 0, "club_by_name": 0,
         "fields": {"dob": 0, "birthplace": 0, "heightIn": 0, "weightLb": 0, "jersey": 0},
     }
+    received = 0
     # every box-lacrosse league we discovered — a league whose clubs we don't hold
     # simply produces no club matches, so there is no need to map them by name
     for lid, entry in sorted(leagues.items(), key=lambda kv: kv[1]["title"]):
@@ -470,6 +431,7 @@ def main():
             rows = gs.players(season["id"])
             if not rows:
                 continue
+            received += len(rows)
             updates, logos, new_rows = enrich_rows(
                 rows, data, stats, season_year(season), args.with_seasons
             )
@@ -478,6 +440,9 @@ def main():
         if stats["players"] > before:
             print(f"  {entry['title'][:48]:<48} +{stats['players'] - before} players")
 
+    if not received:
+        print("GameSheet unavailable, using saved exports")
+        return 0
     with open(DATA, "w") as f:
         json.dump(data, f, separators=(",", ":"))
     print(

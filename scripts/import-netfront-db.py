@@ -17,12 +17,8 @@ players we already hold.
   python3 scripts/import-netfront-db.py --apply --only ncaa-d2
   python3 scripts/import-netfront-db.py --apply --bio .scratch/netfront-bio.jsonl
 
-Identity rules, in order (see references/duplicate-resolution.md):
-  1. a NetFront id seen on a previous apply -> same player (sidecar map)
-  2. exactly one player holds the name -> that player
-  3. several holders -> the one with a season on one of the cluster's clubs
-  4. otherwise the person is new: create one record per NetFront id, never per row
-A shared name alone never merges, and a cluster never splits across two records.
+NetFront IDs persist on each profile. Resolve new IDs with corroborating club
+or birth date evidence. A tied match stays separate.
 
 Women's competitions are deliberately out of scope; so are the Mann Cup and
 Minto Cup, which are played by clubs we already file under a league of their
@@ -37,6 +33,7 @@ import sys
 import time
 import unicodedata
 from collections import defaultdict
+import player_identity as identity
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "public", "data.json")
@@ -67,6 +64,8 @@ EXISTING = {
 # Level strings must be ones the UI already groups (College / Junior A-B-C /
 # Professional / Senior A-B) — a novel level renders nowhere.
 NEW_LEAGUES = {
+    "NCAA Division III Men's Lacrosse": ("ncaa-d3", "NCAA Division III", "D3",
+                                        "College", "field", "USA", 3, 0.8),
     "NCAA Division II Men's Lacrosse": ("ncaa-d2", "NCAA Division II", "D2",
                                        "College", "field", "USA", 2, 0.9),
     "BC Junior B Tier 1 Lacrosse League": ("nf-bcjbt1", "BC Junior B Tier 1 Lacrosse League",
@@ -121,13 +120,19 @@ def load_data(path):
     return d
 
 
-def season_row(league_id, team_id, year, row, position):
-    """One row in the dataset's season shape, from one NetFront stat line."""
+def season_row(league_id, team_id, year, row, position, phase="regular"):
+    kind = phase.strip().lower()
+    if re.search(r"play[ -]?off|post[ -]?season", kind):
+        kind = "playoffs"
+    elif kind in ("regular", "regular season", "overall", ""):
+        kind = "regular"
+    else:
+        raise ValueError(f"Unknown NetFront phase {phase!r}")
     base = {
-        "season": str(year), "teamId": team_id, "leagueId": league_id, "type": "regular",
-        "gp": row.get("gp") or 0, "gs": row.get("gp") or 0,
+        "season": str(year), "teamId": team_id, "leagueId": league_id, "type": kind,
+        "gp": row.get("gp") or 0, "gs": row.get("gs"),
         "g": 0, "a": 0, "pts": 0, "sh": 0, "gb": 0, "to": 0, "ct": 0,
-        "foW": 0, "foA": 0, "pen": 0, "min": 0, "ga": 0, "sv": 0, "w": 0, "l": 0,
+        "foW": None, "foA": None, "pen": 0, "min": 0, "ga": 0, "sv": 0, "w": 0, "l": 0,
     }
     if row.get("gk"):
         base.update(w=row.get("w") or 0, l=row.get("l") or 0,
@@ -137,21 +142,39 @@ def season_row(league_id, team_id, year, row, position):
                     pts=row.get("pts") or (row.get("g") or 0) + (row.get("a") or 0),
                     pen=row.get("pim") or 0)
         for extra in ("sh", "gb", "ct", "to"):
-            if row.get(extra):
-                base[extra] = row[extra]
+            base[extra] = row.get(extra)
     return base
+
+
+def ambiguous_phase(existing, incoming, separate_phases):
+    # Older snapshots forced every NetFront season to "regular". A matching playoff
+    # line might already be present under that label, even for distinct player IDs.
+    if separate_phases or incoming["type"] != "playoffs":
+        return False
+    regular = (*identity.season_key(incoming)[:3], "regular")
+    return any(identity.season_key(s) == regular and identity.line(s) == identity.line(incoming)
+               for s in existing)
 
 
 def merge_row(existing, new):
     """Fill a season row from NetFront without shrinking what we already have."""
-    for k, v in new.items():
-        if k in ("season", "teamId", "leagueId", "type"):
-            continue
-        cur = existing.get(k)
-        if isinstance(v, (int, float)) and isinstance(cur, (int, float)):
-            existing[k] = max(cur, v)
-        elif cur in (None, 0, "", [], {}) and v not in (None, "", [], {}):
-            existing[k] = v
+    # A partial report cannot replace a longer one. Never synthesize a scoring
+    # line from unrelated maxima (e.g. conference goals with full-season assists).
+    if new["gp"] < existing["gp"]:
+        return existing
+    if new["gp"] == existing["gp"] and identity.line(existing) != identity.line(new):
+        # Goalie and field statistics sometimes arrive on separate lines.
+        if not (new.get("svp") or new.get("gaa") or existing.get("svp") or existing.get("gaa")):
+            return existing
+        if existing.get("svp") or existing.get("gaa"):
+            for k in ("g", "a", "pts", "pen"):
+                existing[k] = new[k]
+    if new["gp"] > existing["gp"]:
+        for k in ("gp", "gs", "g", "a", "pts", "sh", "gb", "ct", "to", "foW", "foA", "pen"):
+            existing[k] = new.get(k)
+    for k, value in new.items():
+        if value is not None and (existing.get(k) is None or k in ("w", "l") and not existing.get(k)):
+            existing[k] = value
     return existing
 
 
@@ -174,16 +197,17 @@ def main():
     players = data["players"]
     by_name = defaultdict(list)
     for p in players:
-        by_name[norm(p["name"])].append(p)
+        by_name[identity.name_key(p["name"])].append(p)
 
-    ids_map = {}
-    if os.path.exists(IDS):
-        ids_map = json.load(open(IDS))
-    player_by_id = {p["id"]: p for p in players}
+    # Only accept IDs carried by the profile. Old sidecars can point to reused slugs.
     by_nfid = {}
-    for nfid, pid in ids_map.items():
-        if pid in player_by_id:
-            by_nfid[nfid] = player_by_id[pid]
+    for p in players:
+        for value in identity.source_identities(p):
+            if value.startswith("netfront:"):
+                key = value.split(":", 1)[1]
+                if key in by_nfid:
+                    raise ValueError(f"Repeated NetFront identity {key}")
+                by_nfid[key] = p
 
     bios = {}
     if os.path.exists(args.bio):
@@ -192,7 +216,8 @@ def main():
                 b = json.loads(line)
             except Exception:  # noqa: BLE001
                 continue
-            bios[str(b["npId"])] = b
+            if not b.get("error"):
+                bios[str(b["npId"])] = b
 
     recs = []
     for line in open(args.source):
@@ -210,7 +235,7 @@ def main():
     # ---- leagues ----
     added_leagues = []
     for comp, (lid, name, short, level, typ, country, tier, strength) in NEW_LEAGUES.items():
-        if lid in leagues or (args.only and lid not in args.only):
+        if lid in leagues or lid not in {league for league, _ in recs}:
             continue
         rec = {"id": lid, "name": name, "short": short, "level": level, "type": typ,
                "country": country, "tier": tier, "strength": strength}
@@ -272,37 +297,33 @@ def main():
                 # a roster listing with no games played; it would add a hollow
                 # season to the page without adding a stat line
                 continue
-            key = str(row["npId"]) if row.get("npId") else "slug:" + str(row.get("npSlug"))
+            if not row.get("npId"):
+                raise ValueError(f"NetFront row lacks player ID: {rec['teamSlug']} {row['name']}")
+            key = str(row["npId"])
             clusters[key].append((lid, rec, t, row))
 
     league_types = {lid: lg["type"] for lid, lg in leagues.items()}
     created, matched, merged_rows, new_rows = [], 0, 0, 0
     created_set = set()
     unmatched_names = 0
+    phase_review = []
     for key, rows in clusters.items():
-        player = by_nfid.get(key)
-        if player is None:
-            name = rows[0][3]["name"]
-            holders = by_name.get(norm(name), [])
-            if len(holders) == 1:
-                player = holders[0]
-            elif holders:
-                # several people hold the name: weight the clubs this cluster
-                # actually appears for, so a career that spans a junior club and
-                # a college lands on the record that already has both
-                club_weight = defaultdict(int)
-                for _, _, t, _ in rows:
-                    club_weight[t["id"]] += 1
-                scored = []
-                for h in holders:
-                    mine = {s.get("teamId") for s in h.get("seasons", [])}
-                    scored.append((sum(w for c, w in club_weight.items() if c in mine),
-                                   len(h.get("seasons", [])), h))
-                scored.sort(key=lambda x: (-x[0], -x[1]))
-                if scored[0][0] > 0:
-                    player = scored[0][2]
-                else:
-                    unmatched_names += 1
+        name = rows[0][3]["name"]
+        source = f"netfront:{key}"
+        holders = by_name.get(identity.name_key(name), [])
+        known = by_nfid.get(key)
+        bio = bios.get(key, {})
+        dob = bio.get("dob") or ""
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dob):
+            dob = ""
+        player = identity.match_import(
+            [known] if known else holders, name, {t["id"] for _, _, t, _ in rows},
+            source=source, dob=dob, position="G" if any(r.get("gk") for _, _, _, r in rows) else "R",
+            year=max(rec["year"] for _, rec, _, _ in rows))
+        if known and player is None:
+            raise ValueError(f"Conflicting NetFront identity {key}")
+        if holders and player is None:
+            unmatched_names += 1
         if player is not None:
             matched += 1
             by_nfid[key] = player
@@ -311,19 +332,25 @@ def main():
             position = "G" if is_goalie else "R"
             player = new_player(key, rows[0][3]["name"], position, rows)
             players.append(player)
-            by_name[norm(player["name"])].append(player)
+            by_name[identity.name_key(player["name"])].append(player)
             by_nfid[key] = player
             created.append(player["id"])
             created_set.add(player["id"])
 
+        identity.remember(player, source)
+        if dob and not player.get("dob"):
+            player["dob"] = dob
         # seasons
         index = {(s.get("season"), s.get("teamId"), s.get("leagueId"), s.get("type"))
                  for s in player.get("seasons", [])}
         for lid, rec, t, row in rows:
             bio = bios.get(key, {})
             position = "G" if row.get("gk") else pos_from_bio(bio, lid, league_types.get(lid))
-            new = season_row(lid, t["id"], rec["year"], row, position)
+            new = season_row(lid, t["id"], rec["year"], row, position, rec["phase"])
             k = (new["season"], new["teamId"], new["leagueId"], new["type"])
+            if k not in index and ambiguous_phase(player["seasons"], new, data["meta"].get("separatePhases")):
+                phase_review.append({"source": source, "slug": player["slug"], "incoming": new})
+                continue
             if k in index:
                 for s in player["seasons"]:
                     if (s.get("season"), s.get("teamId"), s.get("leagueId"), s.get("type")) == k:
@@ -408,19 +435,25 @@ def main():
     for lid, (clubs, rows) in sorted(per_lg.items(), key=lambda kv: -kv[1][1]):
         print(f"  {lid:28} {clubs:4} club-seasons {rows:6} rows")
 
+    print(f"legacy phase overlaps deferred: {len(phase_review)}")
+    if not recs:
+        raise ValueError("No recognized NetFront competition rows")
     if not args.apply:
         print("\ndry run — nothing written. Re-run with --apply.")
         return
 
     backup = os.path.join(ROOT, f".scratch/data.before-netfront-{time.strftime('%Y%m%d-%H%M%S')}.json")
+    os.makedirs(os.path.dirname(backup), exist_ok=True)
     shutil.copy2(args.data, backup)
+    with open(backup + ".phase-review.json", "w") as review:
+        json.dump(phase_review, review, indent=2)
     data["meta"]["generated"] = time.strftime("%Y-%m-%d")
     src = "NetFront lacrosse database (netfrontsports.com/lacrosse): 2012-2026 club seasons, player ids, NCAA bios"
     if src not in data["meta"].setdefault("sources", []):
         data["meta"]["sources"].append(src)
     with open(args.data, "w") as fh:
         json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))
-    os.makedirs(os.path.dirname(args.ids_out), exist_ok=True)
+    os.makedirs(os.path.dirname(args.ids_out) or ".", exist_ok=True)
     json.dump({k: v["id"] for k, v in by_nfid.items()}, open(args.ids_out, "w"))
     print(f"\nwrote {args.data} ({os.path.getsize(args.data) / 1e6:.1f} MB), backup {backup}")
 

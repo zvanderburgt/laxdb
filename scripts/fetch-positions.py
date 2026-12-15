@@ -16,6 +16,7 @@ evidence stays "Runner" — the feeds genuinely do not distinguish.
 from __future__ import annotations
 
 import argparse
+from player_identity import roster_match
 import glob
 import importlib
 import json
@@ -25,14 +26,14 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import positions  # noqa: E402
-from gamesheet import full_name, name_key, norm  # noqa: E402
+from gamesheet import match_row, full_name, name_key, norm  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "public", "data.json")
 GS_CACHE = os.path.join(ROOT, "scripts", ".cache", "gs")
 DS_CACHE = os.path.join(ROOT, "scripts", ".cache", "ds")
 
-LACROSSE_SPORTS = ("boxla", "field_lacrosse")
+LACROSSE_SPORTS = ("boxla", "fieldla", "field_lacrosse")
 
 
 def ds_leagues() -> dict[str, str]:
@@ -96,16 +97,7 @@ def gamesheet_evidence(by_name, team_by_id, starts: dict) -> tuple[dict, dict]:
             if not candidates:
                 continue
             titles, squashed = club_of_row(row)
-            picked = None
-            for cand in candidates:
-                for tid in {cand["teamId"]} | {s["teamId"] for s in cand["seasons"]}:
-                    team = team_by_id.get(tid) or {}
-                    names = {norm(team.get("shortName", "")), norm(team.get("name", ""))}
-                    if names & titles or {n.replace(" ", "") for n in names} & squashed:
-                        picked = cand
-                        break
-                if picked:
-                    break
+            picked, _ = match_row(row, candidates, team_by_id, start[:4] if start[:4].isdigit() else None)
             if picked is None:
                 stats["club_miss"] += 1
                 continue
@@ -130,6 +122,20 @@ def digitalshift_evidence(by_name, team_by_id, data: dict) -> tuple[dict, dict]:
     found = defaultdict(list)
     stats = defaultdict(int)
     leagues = {l["id"]: l for l in data["leagues"]}
+    for path in sorted(glob.glob(os.path.join(DS_CACHE, "api", "*.json"))):
+        lid = os.path.basename(path)[:-5]
+        with open(path) as file:
+            seasons = json.load(file)["seasons"]
+        for season, clubs in seasons.items():
+            year = season[:4] if season[:4].isdigit() else None
+            for club, rows in clubs.items():
+                for row in rows:
+                    code = positions.resolve([row.get("pos")])
+                    name = row.get("name", "")
+                    cand = roster_match(by_name.get(name_key(name), []), name, club, lid, team_by_id, year)
+                    if code and cand:
+                        found[cand["id"]].append((year or "", code, "digitalshift"))
+                        stats["rows"] += 1
     for lid, path in ds_leagues().items():
         if not os.path.exists(path):
             continue
@@ -144,23 +150,11 @@ def digitalshift_evidence(by_name, team_by_id, data: dict) -> tuple[dict, dict]:
             code = positions.resolve([row.get("pos")])
             if not code or not club:
                 continue
-            for cand in by_name.get(name_key(row.get("name", "")), []):
-                on_league = [s for s in cand["seasons"]
-                             if (team_by_id.get(s["teamId"]) or {}).get("leagueId") == lid]
-                if not on_league:
-                    continue
-                names = set()
-                for s in on_league:
-                    team = team_by_id.get(s["teamId"]) or {}
-                    names |= {norm(team.get("name", "")), norm(team.get("shortName", ""))}
-                if not (club in names or {n.replace(" ", "") for n in names} & {squashed}
-                        or any(n and n in club for n in names)):
-                    continue
-                # the roster rows carry no date: they are the clubs' current rosters, so
-                # they rank in the dataset's own season
+            name = row.get("name", "")
+            cand = roster_match(by_name.get(name_key(name), []), name, club, lid, team_by_id)
+            if cand:
                 found[cand["id"]].append((data["meta"].get("season", ""), code, "digitalshift"))
                 stats["rows"] += 1
-                break
     return found, dict(stats)
 
 

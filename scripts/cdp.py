@@ -13,7 +13,9 @@ CLI:
 """
 import asyncio, json, os, subprocess, sys, time, urllib.request
 
-CHROME = "/opt/hermes/tools/chromium-1248/chrome-linux64/chrome"
+import shutil
+CHROME = (os.environ.get("CHROME_PATH") or shutil.which("chromium") or shutil.which("google-chrome")
+          or "/opt/hermes/tools/chromium-1248/chrome-linux64/chrome")
 PORT = int(os.environ.get("CDP_PORT", "9333"))
 PROFILE = f"/tmp/laxdb-chrome-{PORT}"
 

@@ -119,6 +119,7 @@ def main():
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--refresh", action="store_true")
     args = ap.parse_args()
 
     people = {}
@@ -140,7 +141,9 @@ def main():
     if os.path.exists(args.out):
         for line in open(args.out):
             try:
-                done.add(json.loads(line)["npId"])
+                bio = json.loads(line)
+                if not bio.get("error") and not args.refresh:
+                    done.add(bio["npId"])
             except Exception:  # noqa: BLE001
                 pass
     todo = [i for i in ids if i not in done]
@@ -162,15 +165,18 @@ def main():
 
     with open(args.out, "a") as out, ThreadPoolExecutor(args.workers) as pool:
         for i, rec in enumerate(pool.map(one, todo), 1):
-            out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
             if "error" in rec:
                 bad += 1
             else:
+                out.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 n += 1
             if i % 1000 == 0:
                 out.flush()
                 with lock:
                     print(f"  {i}/{len(todo)}  {time.time() - t0:.0f}s", flush=True)
+    if bad and not n:
+        raise RuntimeError("All NetFront profile requests failed")
     filled = sum(1 for _ in open(args.out))
     print(f"done: {n} profiles read, {bad} errors, {filled} rows in {args.out}, "
           f"{time.time() - t0:.0f}s", flush=True)

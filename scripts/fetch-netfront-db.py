@@ -9,7 +9,7 @@ a stable player id — the cross-league identity key the old providers (and our
 own name matching) cannot give us.
 
 This script walks the site's own team sitemap and writes one JSON record per
-club-season to a JSONL file, resumable: a club already in the file is skipped.
+club-season to a JSONL file, keyed by club, season and phase. Completed historical seasons are reused.
 
   python3 scripts/fetch-netfront-db.py                        # every club
   python3 scripts/fetch-netfront-db.py --league ncaa-mens-d2  # one competition
@@ -179,25 +179,31 @@ def team_slugs():
     return out
 
 
-def fetch_team(slug, min_season, verbose=False):
+def fetch_team(slug, min_season, verbose=False, cached=None, active_year=None):
     base = f"{BASE}/team/{slug}/"
     html = get(base)
     head, seasons, rosters = parse_team_page(html)
     head["slug"] = slug
     records = []
     if not rosters and not seasons:
+        if cached and any(k[0] == slug for k in cached):
+            raise ValueError(f"{slug} no longer lists any seasons")
         return head, []
     for sid, meta in seasons.items():
         if meta["year"] < min_season:
             continue
         key = (meta["year"], meta["phase"])
+        if cached and (slug, int(sid), meta["phase"]) in cached and meta["year"] < active_year:
+            continue
         block = rosters.get(key)
         if block is None:  # the base page only rendered one season
             try:
                 block = parse_team_page(get(f"{base}?season={sid}"))[2].get(key)
-            except Exception:  # noqa: BLE001
-                block = None
+            except Exception as exc:
+                raise RuntimeError(f"{slug} season {sid}: {exc}") from exc
         if not block or not block["rows"]:
+            if cached and (slug, int(sid), meta["phase"]) in cached:
+                raise ValueError(f"{slug} season {sid} lost all rows")
             continue
         records.append({
             "teamSlug": slug,
@@ -217,6 +223,10 @@ def fetch_team(slug, min_season, verbose=False):
     return head, records
 
 
+def cache_key(rec):
+    return rec["teamSlug"], int(rec["seasonId"]), rec["phase"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=".scratch/netfront-db.jsonl")
@@ -226,32 +236,36 @@ def main():
     ap.add_argument("--min-season", type=int, default=2012)
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--refresh", action="store_true", help="also refresh completed seasons")
+    ap.add_argument("--active-year", type=int, default=time.gmtime().tm_year)
     args = ap.parse_args()
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
-    done = set()
+    cache = {}
     if os.path.exists(args.out):
         with open(args.out) as fh:
             for line in fh:
-                try:
-                    done.add(json.loads(line)["teamSlug"])
-                except Exception:  # noqa: BLE001
-                    continue
+                rec = json.loads(line)
+                cache[cache_key(rec)] = rec
 
     slugs = team_slugs()
     if args.league:
         slugs = [s for s in slugs if s.startswith(args.league)]
-    todo = [s for s in slugs if s not in done]
+    todo = list(dict.fromkeys(slugs))
     if args.limit:
         todo = todo[:args.limit]
-    print(f"{len(slugs)} clubs match, {len(done)} already fetched, "
+    print(f"{len(slugs)} clubs match, {len(cache)} seasons cached, "
           f"{len(todo)} to go", flush=True)
 
     t0 = time.time()
     written = rows = 0
     errs = 0
-    with open(args.out, "a") as out, ThreadPoolExecutor(args.workers) as pool:
-        futures = {pool.submit(fetch_team, s, args.min_season, args.verbose): s
+    if not todo:
+        raise RuntimeError("empty NetFront club list")
+    known = frozenset(cache)
+    with ThreadPoolExecutor(args.workers) as pool:
+        futures = {pool.submit(fetch_team, s, args.min_season, args.verbose, known,
+                               0 if args.refresh else args.active_year): s
                    for s in todo}
         for i, fut in enumerate(futures, 1):
             slug = futures[fut]
@@ -261,20 +275,30 @@ def main():
                 errs += 1
                 print(f"  ! {slug}: {e}", flush=True)
                 continue
-            if not records:
-                with _lock:
-                    print(f"  x {slug}: no stat rows", flush=True)
+            if not records and not head.get("name"):
+                errs += 1
+                print(f"  ! {slug}: no team header or rows", flush=True)
                 continue
             for rec in records:
                 rec["teamName"] = head.get("name", rec["teamName"])
-                out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                cache[cache_key(rec)] = rec
                 written += 1
                 rows += len(rec["rows"])
-            out.flush()
+
             if i % 25 == 0:
                 el = time.time() - t0
                 print(f"  {i}/{len(todo)} clubs  {written} club-seasons  "
                       f"{rows} rows  {el:.0f}s", flush=True)
+    if not cache:
+        raise RuntimeError("No NetFront records found")
+    # Save successful club-seasons even on a partial run. Keep the previous
+    # entries for failed requests and block publication until a clean retry.
+    with open(args.out + ".tmp", "w") as out:
+        for key in sorted(cache):
+            out.write(json.dumps(cache[key], ensure_ascii=False) + "\n")
+    os.replace(args.out + ".tmp", args.out)
+    if errs:
+        raise RuntimeError(f"{errs} NetFront fetch failures, successful records cached for retry")
     print(f"done: {written} club-seasons, {rows} player-seasons, {errs} errors, "
           f"{time.time() - t0:.0f}s -> {args.out}", flush=True)
 

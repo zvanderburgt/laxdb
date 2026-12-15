@@ -289,7 +289,7 @@ function Profile({ player }: { player: Player }) {
 
           <div className="profile-stats">
             <div className="stat-group">
-              <div className="stat-group-label">{cur.season} regular season</div>
+              <div className="stat-group-label">{cur.season} {cur.type === "playoffs" ? "playoffs" : "regular season"}</div>
               <div className="stat-group-grid">
                 {isGoal ? (
                   <>
@@ -316,14 +316,14 @@ function Profile({ player }: { player: Player }) {
                     <Stat label="Points" value={cur.pts ?? 0} sub={`${cur.g}G · ${cur.a}A`} tone="accent" />
                     <Stat label="Points / game" value={(cur.gp ? ((cur.pts ?? 0) / cur.gp) : 0).toFixed(2)} sub={`${cur.gp} games`} />
                     {isBox ? (
-                      <Stat label="Penalty minutes" value={cur.pen} sub={`${(cur.pen / Math.max(1, cur.gp)).toFixed(1)} per game`} />
+                      <Stat label="Penalty minutes" value={cur.pen ?? "—"} sub={cur.pen == null ? undefined : `${(cur.pen / Math.max(1, cur.gp)).toFixed(1)} per game`} />
                     ) : (
-                      <Stat label="Ground balls" value={cur.gb} sub={`${(cur.gb / Math.max(1, cur.gp)).toFixed(1)} per game`} />
+                      <Stat label="Ground balls" value={cur.gb ?? "—"} sub={cur.gb == null ? undefined : `${(cur.gb / Math.max(1, cur.gp)).toFixed(1)} per game`} />
                     )}
                     {player.position === "FO" ? (
-                      <Stat label="Faceoff %" value={cur.foA ? (cur.foW / cur.foA).toFixed(3).replace(/^0/, "") : "—"} sub={`${cur.foW}–${cur.foA}`} />
+                      <Stat label="Faceoff %" value={cur.foA && cur.foW != null ? (cur.foW / cur.foA).toFixed(3).replace(/^0/, "") : "—"} sub={cur.foW != null && cur.foA != null ? `${cur.foW}/${cur.foA}` : undefined} />
                     ) : (
-                      <Stat label="Caused turnovers" value={cur.ct} sub={`${(cur.ct / Math.max(1, cur.gp)).toFixed(1)} per game`} />
+                      <Stat label="Caused turnovers" value={cur.ct ?? "—"} sub={cur.ct == null ? undefined : `${(cur.ct / Math.max(1, cur.gp)).toFixed(1)} per game`} />
                     )}
                   </>
                 )}
@@ -755,7 +755,7 @@ function Overview({ player, onStats }: { player: Player; onStats: () => void }) 
           <tbody>
             {seasons.slice(0, 4).map((s, i) => (
               <tr key={`${s.season}-${s.teamId}-${i}`}>
-                <td className="num">{s.season}</td>
+                <td className="num">{s.season}{s.type === "playoffs" ? " PO" : ""}</td>
                 <td>
                   {(() => {
                     const t = teamById.get(s.teamId);
@@ -796,7 +796,7 @@ function Overview({ player, onStats }: { player: Player; onStats: () => void }) 
                     <td className="r num strong">{s.pts ?? 0}</td>
                     <td className="r num col-detail">{(s.gp ? (s.pts ?? 0) / s.gp : 0).toFixed(2)}</td>
                     <td className="r num">
-                      {leagueById.get(s.leagueId)?.type === "box" ? s.pen : s.gb}
+                      {leagueById.get(s.leagueId)?.type === "box" ? s.pen ?? "—" : s.gb ?? "—"}
                     </td>
                   </>
                 )}
@@ -911,15 +911,16 @@ function StatsTab({ player }: { player: Player }) {
     .slice()
     .sort((a, b) => String(b.season).localeCompare(String(a.season)));
   const totals = seasonTotals(rows);
+  const starts = rows.every(s => s.gs != null) ? rows.reduce((n, s) => n + (s.gs ?? 0), 0) : "—";
   // per-game view: counting stats divided by games played, two decimals
-  const val = (n: number, gp: number) => (perGame === "game" ? (n / Math.max(1, gp)).toFixed(2) : String(n));
+  const val = (n: number | null, gp: number) => n == null ? "—" : (perGame === "game" ? (n / Math.max(1, gp)).toFixed(2) : String(n));
 
   return (
     <Card padded={false}>
       <div className="card-toolbar">
         <div>
           <h3 className="card-title">Season by season</h3>
-          <p className="muted small">Regular season · {rows.length} seasons</p>
+          <p className="muted small">{rows.some(s => s.type === "playoffs") ? "All phases" : "Regular season"} · {rows.length} lines</p>
         </div>
         <div className="head-controls">
           <Segmented
@@ -950,7 +951,7 @@ function StatsTab({ player }: { player: Player }) {
                 `${player.slug}-${player.seasons[0]?.season ?? ""}-${player.seasons[player.seasons.length - 1]?.season ?? ""}.csv`,
                 headers,
                 rows.map((s) => [
-                  s.season,
+                  s.type === "playoffs" ? `${s.season} playoffs` : s.season,
                   teamById.get(s.teamId)?.name ?? s.teamId,
                   leagueById.get(s.leagueId)?.short ?? s.leagueId,
                   s.gp,
@@ -960,7 +961,7 @@ function StatsTab({ player }: { player: Player }) {
                         s.gs, s.g, s.a, s.pts ?? 0, s.sh,
                         s.sh ? ((s.g / s.sh) * 100).toFixed(1) : "",
                         s.gb, s.to, s.ct,
-                        s.foA ? (s.foW / s.foA).toFixed(3) : "",
+                        s.foA && s.foW != null ? (s.foW / s.foA).toFixed(3) : "",
                         s.pen,
                       ]),
                 ])
@@ -980,7 +981,7 @@ function StatsTab({ player }: { player: Player }) {
             ? rowBox
               ? [
                   { label: "GP", value: s.gp },
-                  { label: "GS", value: s.gs },
+                  { label: "GS", value: s.gs ?? "—" },
                   { label: "W", value: s.w },
                   { label: "L", value: s.l },
                   { label: "GAA", value: s.gaa ? s.gaa.toFixed(2) : "\u2014" },
@@ -988,7 +989,7 @@ function StatsTab({ player }: { player: Player }) {
                 ]
               : [
                   { label: "GP", value: s.gp },
-                  { label: "GS", value: s.gs },
+                  { label: "GS", value: s.gs ?? "—" },
                   { label: "MIN", value: s.min },
                   { label: "GA", value: s.ga },
                   { label: "GAA", value: s.min ? ((s.ga * 60) / s.min).toFixed(2) : "\u2014" },
@@ -999,7 +1000,7 @@ function StatsTab({ player }: { player: Player }) {
             : rowBox
               ? [
                   { label: "GP", value: s.gp },
-                  { label: "GS", value: s.gs },
+                  { label: "GS", value: s.gs ?? "—" },
                   { label: "G", value: val(s.g, s.gp) },
                   { label: "AST", value: val(s.a, s.gp) },
                   { label: "PTS", value: val(s.pts ?? 0, s.gp), strong: true },
@@ -1007,7 +1008,7 @@ function StatsTab({ player }: { player: Player }) {
                 ]
               : [
                   { label: "GP", value: s.gp },
-                  { label: "GS", value: s.gs },
+                  { label: "GS", value: s.gs ?? "—" },
                   { label: "G", value: val(s.g, s.gp) },
                   { label: "AST", value: val(s.a, s.gp) },
                   { label: "PTS", value: val(s.pts ?? 0, s.gp), strong: true },
@@ -1016,12 +1017,12 @@ function StatsTab({ player }: { player: Player }) {
                   { label: "GB", value: val(s.gb, s.gp) },
                   { label: "TO", value: val(s.to, s.gp) },
                   { label: "CT", value: val(s.ct, s.gp) },
-                  { label: "FO%", value: s.foA ? (s.foW / s.foA).toFixed(3).replace(/^0/, "") : "\u2014" },
+                  { label: "FO%", value: s.foA && s.foW != null ? (s.foW / s.foA).toFixed(3).replace(/^0/, "") : "\u2014" },
                   { label: "PIM", value: val(s.pen, s.gp) },
                 ];
           return {
             key: `${s.season}-${s.teamId}-${i}`,
-            season: s.season,
+            season: s.type === "playoffs" ? `${s.season} PO` : s.season,
             league: l?.short ?? "",
             team: t ? (
               <Link to={`/team/${t.slug}`} className="team-link">
@@ -1039,7 +1040,7 @@ function StatsTab({ player }: { player: Player }) {
             ? isBox
               ? [
                   { label: "GP", value: totals.gp },
-                  { label: "GS", value: rows.reduce((n, s) => n + s.gs, 0) },
+                  { label: "GS", value: starts },
                   { label: "W", value: totals.w },
                   { label: "L", value: totals.l },
                   { label: "GAA", value: totals.gaa ? totals.gaa.toFixed(2) : "\u2014" },
@@ -1047,7 +1048,7 @@ function StatsTab({ player }: { player: Player }) {
                 ]
               : [
                   { label: "GP", value: totals.gp },
-                  { label: "GS", value: rows.reduce((n, s) => n + s.gs, 0) },
+                  { label: "GS", value: starts },
                   { label: "MIN", value: totals.min },
                   { label: "GA", value: totals.ga },
                   { label: "GAA", value: totals.gaa.toFixed(2) },
@@ -1058,25 +1059,25 @@ function StatsTab({ player }: { player: Player }) {
             : isBox
               ? [
                   { label: "GP", value: totals.gp },
-                  { label: "GS", value: rows.reduce((n, s) => n + s.gs, 0) },
+                  { label: "GS", value: starts },
                   { label: "G", value: val(totals.g, totals.gp) },
                   { label: "AST", value: val(totals.a, totals.gp) },
                   { label: "PTS", value: val(totals.pts, totals.gp) },
-                  { label: "PIM", value: val(totals.pen, totals.gp) },
+                  { label: "PIM", value: rows.every(s => s.pen != null) ? val(totals.pen, totals.gp) : "—" },
                 ]
               : [
                   { label: "GP", value: totals.gp },
-                  { label: "GS", value: rows.reduce((n, s) => n + s.gs, 0) },
+                  { label: "GS", value: starts },
                   { label: "G", value: val(totals.g, totals.gp) },
                   { label: "AST", value: val(totals.a, totals.gp) },
                   { label: "PTS", value: val(totals.pts, totals.gp) },
-                  { label: "SH", value: val(totals.sh, totals.gp) },
-                  { label: "SH%", value: totals.sh ? ((totals.g / totals.sh) * 100).toFixed(1) : "\u2014" },
-                  { label: "GB", value: val(totals.gb, totals.gp) },
-                  { label: "TO", value: val(totals.to, totals.gp) },
-                  { label: "CT", value: val(totals.ct, totals.gp) },
-                  { label: "FO%", value: totals.fop ? totals.fop.toFixed(3).replace(/^0/, "") : "\u2014" },
-                  { label: "PIM", value: val(totals.pen, totals.gp) },
+                  { label: "SH", value: rows.every(s => s.sh != null) ? val(totals.sh, totals.gp) : "—" },
+                  { label: "SH%", value: totals.sh && rows.every(s => s.sh != null) ? ((totals.g / totals.sh) * 100).toFixed(1) : "\u2014" },
+                  { label: "GB", value: rows.every(s => s.gb != null) ? val(totals.gb, totals.gp) : "—" },
+                  { label: "TO", value: rows.every(s => s.to != null) ? val(totals.to, totals.gp) : "—" },
+                  { label: "CT", value: rows.every(s => s.ct != null) ? val(totals.ct, totals.gp) : "—" },
+                  { label: "FO%", value: totals.foA && rows.every(s => s.foW != null && s.foA != null) ? totals.fop.toFixed(3).replace(/^0/, "") : "\u2014" },
+                  { label: "PIM", value: rows.every(s => s.pen != null) ? val(totals.pen, totals.gp) : "—" },
                 ]
         }
         totalCaption="Career totals"
@@ -1116,7 +1117,7 @@ function MixedStats({ player }: { player: Player }) {
         <div>
           <h3 className="card-title">Season by season</h3>
           <p className="muted small">
-            {rows.length} seasons across {leagues.length} competitions · field and box
+            {rows.length} lines across {leagues.length} competitions · field and box
           </p>
         </div>
         <div className="head-controls">
@@ -1136,7 +1137,7 @@ function MixedStats({ player }: { player: Player }) {
           const t = teamById.get(s.teamId);
           return {
             key: `${s.season}-${s.teamId}-${i}`,
-            season: s.season,
+            season: s.type === "playoffs" ? `${s.season} PO` : s.season,
             league: l?.short ?? "",
             team: t ? (
               <Link to={`/team/${t.slug}`} className="team-link">

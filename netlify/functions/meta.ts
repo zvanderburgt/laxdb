@@ -211,6 +211,12 @@ export default async (req: Request, context: { ip?: string; geo?: unknown }) => 
     return notFound("Not found");
   }
 
+  const oldSlug = /^\/player\/([^/]+)\/?$/.exec(pathname)?.[1];
+  const aliases = (index as { playerAliases?: Record<string, string> }).playerAliases;
+  if (oldSlug && aliases && Object.hasOwn(aliases, oldSlug)) {
+    url.pathname = `/player/${encodeURIComponent(aliases[oldSlug])}`;
+    return Response.redirect(url, 302);
+  }
   const meta = metaFor(pathname);
   if (!meta) {
     const [, kind, key] = pathname.split("/");

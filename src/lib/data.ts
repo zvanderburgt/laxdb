@@ -648,7 +648,8 @@ export async function loadPlayerBySlug(slug: string): Promise<Player | null> {
     teamBySlug.set(t.slug, t);
   }
   for (const l of slice.leagues ?? []) leagueById.set(l.id, l);
-  return playerBySlug.get(slug) ?? null;
+  playerBySlug.set(slug, slice.player);
+  return slice.player;
 }
 
 /**
@@ -689,6 +690,10 @@ export function applyPlayerSlice(slice: PlayerSlice): void {
   }
   for (const l of data.leagues) leagueById.set(l.id, l);
 
+  const requested = sliceSlug();
+  if (requested && slice.meta?.playerAliases?.[requested] === slice.player.slug) {
+    playerBySlug.set(requested, slice.player);
+  }
   setSlice(slice);
 
   // the footer quotes the whole dataset, not this one player: the slice carries the true totals so a
@@ -834,7 +839,7 @@ export function careerTotals(p: Player): CareerTotals {
     l: sum("l"),
     gaa: weightedRate(p.seasons, "gaa", min ? (ga * 60) / min : 0),
     svp: weightedRate(p.seasons, "svp", sv + ga ? sv / (sv + ga) : 0),
-    fop: foW + foA ? foW / (foW + foA) : 0,
+    fop: foA ? foW / foA : 0,
     ppg: gp ? (g + a) / gp : 0,
   };
 }
@@ -874,7 +879,7 @@ export function seasonTotals(rows: SeasonRow[]) {
     l: sum("l"),
     gaa: weightedRate(rows, "gaa", min ? (ga * 60) / min : 0),
     svp: weightedRate(rows, "svp", sv + ga ? sv / (sv + ga) : 0),
-    fop: sum("foW") + sum("foA") ? sum("foW") / (sum("foW") + sum("foA")) : 0,
+    fop: sum("foA") ? sum("foW") / sum("foA") : 0,
     ppg: gp ? (g + a) / gp : 0,
   };
 }
@@ -1337,16 +1342,21 @@ export function teamSeasonStats(teamId: string) {
   const cached = teamStatCache.get(teamId);
   if (cached) return cached;
   const roster = data.players.filter((p) => p.teamId === teamId);
-  let gp = 0, g = 0, sh = 0, sv = 0, ga = 0, foW = 0, foA = 0;
+  let gp = 0, g = 0, sh = 0, shotGoals = 0, sv = 0, ga = 0, foW = 0, foA = 0;
   for (const p of roster) {
     const s = currentSeason(p);
     gp = Math.max(gp, s.gp);
     g += s.g;
-    sh += s.sh;
+    if (s.sh != null) {
+      sh += s.sh;
+      shotGoals += s.g;
+    }
     sv += s.sv;
     ga += s.ga;
-    foW += s.foW;
-    foA += s.foA;
+    if (s.foW != null && s.foA != null) {
+      foW += s.foW;
+      foA += s.foA;
+    }
   }
   const team = teamById.get(teamId);
   const played = team?.record ? team.record.w + team.record.l + team.record.t : 0;
@@ -1354,7 +1364,7 @@ export function teamSeasonStats(teamId: string) {
     gp: gp || played,
     gpg: gp ? g / gp : 0,
     gapg: 0,
-    shotPct: sh ? (g / sh) * 100 : 0,
+    shotPct: sh ? (shotGoals / sh) * 100 : 0,
     foPct: foA ? (foW / foA) * 100 : 0,
     savePct: sv + ga ? (sv / (sv + ga)) * 100 : 0,
   };

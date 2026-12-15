@@ -206,6 +206,7 @@ const payload = { generated: data.meta?.generated ?? "", players, teams, leagues
 // size is paid on each cold start (5.0 MB vs 2.0 MB is ~100 ms of parse a crawler never uses)
 const thin = {
   generated: payload.generated,
+  playerAliases: data.meta?.playerAliases ?? {},
   players: Object.fromEntries(Object.entries(players).map(([k, r]) => [k, r.slice(0, 5)])),
   teams: Object.fromEntries(Object.entries(teams).map(([k, r]) => [k, r.slice(0, 4)])),
   leagues: Object.fromEntries(Object.entries(leagues).map(([k, r]) => [k, r.slice(0, 4)])),

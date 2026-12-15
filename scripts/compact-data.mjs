@@ -60,7 +60,7 @@ const isEmpty = (v) => {
 function encodePlayer(p, teamIdx, leagueIdx) {
   const out = {};
   for (const [k, v] of Object.entries(p)) {
-    if (k === "seasons") continue;
+    if (k === "seasons" || k === "identityMembers" || k === "sourceIdentities") continue;
     if (k === "teamId") { out.teamId = teamIdx.get(v) ?? -1; continue; }
     if (k === "leagueId") { out.leagueId = leagueIdx.get(v) ?? -1; continue; }
     if (KEEP_ALWAYS.has(k) || !isEmpty(v)) out[k] = v;
@@ -81,7 +81,7 @@ function encodePlayer(p, teamIdx, leagueIdx) {
 function decodePlayer(p, cols, teams, leagues) {
   const out = {};
   for (const [k, v] of Object.entries(p)) {
-    if (k === "seasons") continue;
+    if (k === "seasons" || k === "identityMembers" || k === "sourceIdentities") continue;
     if (k === "teamId") { out.teamId = typeof v === "number" ? teams[v]?.id ?? "" : v; continue; }
     if (k === "leagueId") { out.leagueId = typeof v === "number" ? leagues[v]?.id ?? "" : v; continue; }
     out[k] = v;
@@ -136,7 +136,7 @@ if (process.argv.includes("--check")) {
     if (!got) { report(`missing player ${p.slug}`); continue; }
     if (p.seasons.length !== (got.seasons?.length ?? 0)) report(`season count ${p.slug}`);
     for (const [k, v] of Object.entries(p)) {
-      if (k === "seasons") continue;
+      if (k === "seasons" || k === "identityMembers" || k === "sourceIdentities") continue;
       const gotV = got[k];
       // an empty value may legitimately come back absent (the client defaults it)
       if (isEmpty(v) && (gotV === undefined || isEmpty(gotV))) continue;
