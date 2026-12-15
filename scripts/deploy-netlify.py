@@ -179,7 +179,21 @@ def find_or_create_site(name=None):
     sys.exit("Could not create a site.")
 
 
+def check_production_checkout():
+    """A scheduled refresh can start before a newer Git deployment finishes."""
+    remote = subprocess.check_output(
+        ["git", "ls-remote", "--exit-code", "origin", "refs/heads/main"],
+        cwd=ROOT, text=True, timeout=30,
+    ).split()[0]
+    if subprocess.run(
+        ["git", "merge-base", "--is-ancestor", remote, "HEAD"], cwd=ROOT,
+    ).returncode:
+        sys.exit(f"Production deploy stopped. Update to include origin/main ({remote[:8]}) and rebuild.")
+
+
 def main():
+    if "--draft" not in sys.argv and "--create" not in sys.argv:
+        check_production_checkout()
     site_id = find_or_create_site("laxdb" if "--create" in sys.argv else None)
     # --draft builds a deploy you can open and share without publishing it: it gets its
     # own deploy URL and the live site keeps serving the current production deploy.

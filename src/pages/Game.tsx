@@ -211,21 +211,7 @@ export default function Game() {
                           <tr key={l.id}>
                             <td>
                               <Link to={`/player/${l.slug}`} className="leader-name">
-                                {/* the box score and the loaded player set are different slices: a player
-                                    with a line can be outside the set, so the row's own fields carry the
-                                    avatar instead of a spread of `find(...)!` (which made `{}` and took
-                                    the whole route down through `name.replace`) */}
-                                {
-                                  (() => {
-                                    const hit = data.players.find((p) => p.id === l.id);
-                                    return (
-                                      <PlayerAvatar
-                                        player={{ name: l.name, photo: l.photo, teamId: hit?.teamId ?? "" }}
-                                        size={22}
-                                      />
-                                    );
-                                  })()
-                                }
+                                <PlayerAvatar player={{ name: l.name, photo: l.photo, teamId: team.id }} size={22} />
                                 <span>{l.name}</span>
                               </Link>
                             </td>
