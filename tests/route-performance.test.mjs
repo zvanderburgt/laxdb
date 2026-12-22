@@ -5,12 +5,14 @@ import { test } from "node:test";
 import { build } from "esbuild";
 
 const rest = process.env.LAXDB_TEST_REST;
+// Give each test a fresh module so a previous request cannot populate its caches.
+let instance = 0;
 async function bundle(name) {
   const { outputFiles } = await build({
     entryPoints: [`netlify/functions/${name}.ts`],
     platform: "node", format: "esm", bundle: true, write: false,
   });
-  return (await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"))).default;
+  return (await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64") + "#" + ++instance)).default;
 }
 
 test("PostgREST returns bounded pages with full-pool counts and qualifiers", { skip: !rest }, async (t) => {
@@ -23,6 +25,7 @@ test("PostgREST returns bounded pages with full-pool counts and qualifiers", { s
   const players = await bundle("players");
   async function get(handler, query) {
     const res = await handler(new Request("http://test.invalid/?" + query));
+    assert.match(res.headers.get("netlify-cdn-cache-control") ?? "", /\bdurable\b/);
     const data = await res.json();
     assert.equal(res.status, 200, data.error);
     return data;
@@ -35,10 +38,15 @@ test("PostgREST returns bounded pages with full-pool counts and qualifiers", { s
   assert.equal(player.similar.length, 6);
   assert.ok(player.peers.length > 0);
   const calls = global.fetch.mock.calls.map((call) => decodeURIComponent(call.arguments[0]));
+  assert.equal(calls.length, 6);
+  assert.ok(calls.some((url) => url.includes("key=eq.player-context")));
   assert.ok(calls.some((url) => url.includes("key=eq.profile:cj-kirst")));
   assert.ok(!calls.some((url) => url.includes("pool:career:") || url.includes("seasons?teamId=")));
 
   const team = await get(page, "path=/team&slug=cornell-big-red");
+  const teamCalls = global.fetch.mock.calls.slice(calls.length);
+  assert.equal(teamCalls.length, 2);
+  assert.ok(teamCalls.some((call) => call.arguments[0].includes("key=eq.team-context")));
   assert.ok(team.roster.length && team.seasons.length && team.series.rows.length);
   assert.equal(team.rosterTotals.players, team.roster.length);
   const history = await get(page, "path=/history");
@@ -92,4 +100,21 @@ test("PostgREST returns bounded pages with full-pool counts and qualifiers", { s
   assert.ok(school.total > 150);
   assert.equal(school.rows.length, 150);
   assert.ok(school.rows.every((r) => /prep/i.test(r.highSchool)));
+});
+
+test("a cold team request starts both snapshot reads together and never caches errors", async (t) => {
+  process.env.SUPABASE_URL = "http://test.invalid";
+  process.env.SUPABASE_SECRET_KEY = "local-test";
+  const page = await bundle("page");
+  const pending = [];
+  t.mock.method(global, "fetch", (url) => new Promise((resolve) => pending.push({ url, resolve })));
+  const result = page(new Request("http://test.invalid/?path=/team&slug=example"));
+  assert.equal(pending.length, 2);
+  assert.match(decodeURIComponent(pending[0].url), /key=eq.team:example/);
+  assert.match(pending[1].url, /key=eq.team-context/);
+  for (const { resolve } of pending) resolve(new Response("unavailable", { status: 403 }));
+  const res = await result;
+  assert.equal(res.status, 500);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.ok(!res.headers.has("netlify-cdn-cache-control"));
 });

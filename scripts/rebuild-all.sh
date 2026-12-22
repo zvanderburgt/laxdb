@@ -66,8 +66,8 @@ for entry in data.json games.json franchises.json scores.json history-results.js
   mv "$stage/public/$entry" public/
 done
 python3 scripts/cms-snapshot.py
-node scripts/build-functions.mjs
 npm run build
+node scripts/build-functions.mjs
 node scripts/load-supabase.mjs
 node scripts/bake-home-seed.mjs
 python3 scripts/deploy-netlify.py

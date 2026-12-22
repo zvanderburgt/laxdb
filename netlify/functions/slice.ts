@@ -95,30 +95,36 @@ async function related(profile: Profile) {
   return { mates, similar, peers: profile.peers, counts: profile.counts };
 }
 
-async function slice(slug: string) {
-  const enc = encodeURIComponent(slug);
-  const [[row], [snapshot]] = await Promise.all([
-    rows<any>(`players?slug=eq.${enc}&select=*&limit=1`),
-    rows<{ body: Profile }>(`snapshots?key=eq.profile:${enc}&select=body&limit=1`),
-  ]);
-  if (!row) return null;
-  const seasons = rows<any>(`seasons?playerSlug=eq.${enc}&select=*&order=ord`).then((list) => list.map(asSeason));
-  const [seasonRows, teams, leagues, history, metaSnap, games, cards] = await Promise.all([
-    seasons,
+async function playerContext() {
+  type Context = { teams: Team[]; leagues: League[]; history: unknown; meta: any };
+  const [saved] = await rows<{ body: Context }>("snapshots?key=eq.player-context&select=body&limit=1");
+  if (saved) return saved.body;
+
+  // Support deployments that have not run the new refresh yet.
+  const [teams, leagues, history, meta] = await Promise.all([
     rows<Team>("teams?select=id,name,shortName,slug,leagueId,city,cityName,region,conference,colors,logo,pollRanks,elo,sos,franchise"),
     rows<League>("leagues?select=id,name,short,level,type,country,tier,strength,polls"),
     rows<{ body: unknown }>("snapshots?key=eq.history&select=body&limit=1"),
     rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
-    // the player's own game log, which used to be a 3.5 MB file fetched by every page
-    rows<any>(
-      `player_games?playerSlug=eq.${enc}&select=date,opponent,result,g,a,gb,ct,sv,ga,foW,foA&order=ord`,
-    ),
-    snapshot ? related(snapshot.body) : seasons.then((list) => computeRelated(row, list)),
   ]);
+  return { teams, leagues, history: history[0]?.body ?? null, meta: meta[0]?.body ?? null };
+}
 
+async function slice(slug: string) {
+  const enc = encodeURIComponent(slug);
+  // Only the related cards depend on another read. Start them as soon as their slugs arrive.
+  const [[row], seasonRows, games, context, relatedCards] = await Promise.all([
+    rows<any>(`players?slug=eq.${enc}&select=*&limit=1`),
+    rows<any>(`seasons?playerSlug=eq.${enc}&select=*&order=ord`).then((list) => list.map(asSeason)),
+    rows<any>(`player_games?playerSlug=eq.${enc}&select=date,opponent,result,g,a,gb,ct,sv,ga,foW,foA&order=ord`),
+    playerContext(),
+    rows<{ body: Profile }>(`snapshots?key=eq.profile:${enc}&select=body&limit=1`)
+      .then(([snapshot]) => snapshot ? related(snapshot.body) : null),
+  ]);
+  if (!row) return null;
+  const { teams, leagues, history, meta } = context;
+  const cards = relatedCards ?? await computeRelated(row, seasonRows);
   const player = { ...row, seasons: seasonRows } as unknown as Player;
-  const meta = metaSnap[0]?.body ?? null;
-
   const [totalPlayers, span] = await Promise.all([
     typeof meta?.playerCount === "number" ? Promise.resolve(meta.playerCount) : count("players"),
     Array.isArray(meta?.span) && meta.span.length === 2
@@ -137,7 +143,7 @@ async function slice(slug: string) {
     ...cards,
     teams,
     leagues,
-    history: history[0]?.body ?? null,
+    history,
     games,
   };
 }

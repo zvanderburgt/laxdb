@@ -1,6 +1,6 @@
 [build]
-  # The functions directory is generated and absent from a fresh Git checkout.
-  command = "npm run cms:build && npm run build"
+  # Bundle the entity function with this deploy’s hashed asset URLs.
+  command = "npm run build && npm run cms:build"
   publish = "dist"
 
 [build.environment]

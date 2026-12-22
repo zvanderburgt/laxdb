@@ -278,10 +278,15 @@ async function teamPage(params: URLSearchParams) {
   const slug = params.get("slug") ?? "";
   if (!slug) return { route: "/team", error: "slug required" };
 
-  const saved = await snapshot<{
-    team: any; seasons: any[] | null; leaders: any[] | null; fixtures: any[] | null;
-    origins: any[] | null; totals: any | null;
-  }>(`team:${slug}`);
+  // Read shared and club-specific data in parallel, even on a fresh function instance.
+  // Older refreshes lack the extra fields and still use the original queries below.
+  const [saved, context] = await Promise.all([
+    snapshot<{
+      team: any; seasons: any[] | null; leaders: any[] | null; fixtures: any[] | null;
+      origins: any[] | null; totals: any | null; roster?: any[]; lineage?: any[];
+    }>(`team:${slug}`),
+    snapshot<{ leagues: Record<string, any>; teams: any[]; history: any; meta: any }>("team-context"),
+  ]);
   const team = saved?.team ?? (await rows<any>(`teams?slug=eq.${encodeURIComponent(slug)}&select=*&limit=1`))[0];
   if (!team) return { route: "/team", error: "not found" };
 
@@ -303,12 +308,12 @@ async function teamPage(params: URLSearchParams) {
     lineage,
     allTeamsLite,
   ] = await Promise.all([
-    team.leagueId
+    context ? [context.leagues[team.leagueId]] : team.leagueId
       ? rows<any>(`leagues?id=eq.${encodeURIComponent(team.leagueId)}&select=*`)
       : Promise.resolve([]),
     saved ? (saved.seasons ?? []) : rows<any>(`team_seasons?teamId=eq.${encodeURIComponent(team.id)}&select=*`),
     saved ? (saved.leaders ?? []) : rows<any>(`team_season_leader?teamId=eq.${encodeURIComponent(team.id)}&select=*`),
-    rows<any>(`team_roster?teamId=eq.${encodeURIComponent(team.id)}&select=*&order=pts.desc,ord`),
+    saved?.roster ?? rows<any>(`team_roster?teamId=eq.${encodeURIComponent(team.id)}&select=*&order=pts.desc,ord`),
     saved ? (saved.origins ?? []) : rows<{ kind: string; label: string; n: number }>(
       `team_origins?teamId=eq.${encodeURIComponent(team.id)}&select=kind,label,n&order=n.desc&limit=300`,
     ),
@@ -316,13 +321,13 @@ async function teamPage(params: URLSearchParams) {
       `team_game_rows?teamId=eq.${encodeURIComponent(team.id)}&select=playerSlug,season,date,opponent,result&order=date`,
     ),
     saved ? [saved.totals] : rows<any>(`team_current_totals?teamId=eq.${encodeURIComponent(team.id)}&select=*`),
-    rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
-    rows<{ body: any }>("snapshots?key=eq.history&select=body&limit=1"),
-    rows<any>(
+    context ? [{ body: context.meta }] : rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
+    context ? [{ body: context.history }] : rows<{ body: any }>("snapshots?key=eq.history&select=body&limit=1"),
+    saved?.lineage ?? rows<any>(
       `seasons?teamId=in.(${lineageIds.map(encodeURIComponent).join(",")})` +
         `&select=playerSlug,season,teamId,pts`,
     ),
-    rows<any>("teams?select=slug,name,shortName,id"),
+    context?.teams ?? rows<any>("teams?select=slug,name,shortName,id"),
   ]);
   const league = leagueRows[0] ?? null;
   const meta = metaSnap[0]?.body ?? null;

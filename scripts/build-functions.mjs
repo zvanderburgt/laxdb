@@ -9,7 +9,7 @@
  * Usage: node scripts/build-functions.mjs [--watch]
  */
 import { build, context } from "esbuild";
-import { readdir, rm } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -20,7 +20,13 @@ const ROOT = process.cwd();
 const SRC = join(ROOT, "netlify/functions");
 const OUT = join(ROOT, "netlify/functions-build");
 
+const shell = await readFile(join(ROOT, "dist/shells/app.html"), "utf8").catch((err) => {
+  if (err.code === "ENOENT") return "";
+  throw err;
+});
+
 const options = {
+  define: { __APP_SHELL__: JSON.stringify(shell) },
   entryPoints: [join(SRC, "api.ts"), join(SRC, "meta.ts"), join(SRC, "og.ts"), join(SRC, "slice.ts"), join(SRC, "players.ts"), join(SRC, "page.ts")],
   outdir: OUT,
   outExtension: { ".js": ".mjs" },

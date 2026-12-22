@@ -36,16 +36,11 @@ const esc = (s: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
-/**
- * The built shell, fetched on every request.
- *
- * It used to be cached for the life of a warm function, which was wrong in a way that only shows
- * up after a deploy: the cached copy carries the previous build's `assets/index-<hash>.js`, and
- * publishing deletes that file. Every entity page (/player, /team, /league) then answered with a
- * shell whose only script 404s — a blank page — until the instance recycled. The unseeded shell is small
- * and edge-served from this site, so per-request is the honest cost.
- */
+// Injected from this release's Vite output. Standalone development bundles
+// can still run before the site has been built.
+declare const __APP_SHELL__: string;
 async function shell(): Promise<string> {
+  if (typeof __APP_SHELL__ !== "undefined" && __APP_SHELL__) return __APP_SHELL__;
   const res = await fetch(`${SITE}/shells/app.html`, { headers: { "cache-control": "no-cache" } });
   if (!res.ok) throw new Error(`shell fetch failed: ${res.status}`);
   return res.text();
@@ -245,7 +240,7 @@ export default async (req: Request, context: { ip?: string; geo?: unknown }) => 
         "cache-control": "public, max-age=60, must-revalidate",
         // An edge copy of this HTML names a bundle hash, and the next deploy deletes that bundle —
         // so the CDN must not hold it for long. 60s covers a burst, not a release cycle.
-        "netlify-cdn-cache-control": "public, max-age=60, stale-while-revalidate=30",
+        "netlify-cdn-cache-control": "public, durable, max-age=60, stale-while-revalidate=30",
       },
     });
   } catch (err) {

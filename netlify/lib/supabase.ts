@@ -249,8 +249,8 @@ export async function count(path: string): Promise<number> {
 export const CACHE_HEADERS = {
   "content-type": "application/json",
   "cache-control": "public, max-age=60, stale-while-revalidate=600",
-  // a reload of the dataset should show up in minutes, not the next day
-  "netlify-cdn-cache-control": "public, max-age=900, stale-while-revalidate=3600",
+  // Reuse a public response across edge locations without extending its freshness window.
+  "netlify-cdn-cache-control": "public, durable, max-age=900, stale-while-revalidate=3600",
 };
 
 /**
