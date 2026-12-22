@@ -28,6 +28,16 @@ test("PostgREST returns bounded pages with full-pool counts and qualifiers", { s
     return data;
   }
 
+  const profile = await bundle("slice");
+  const player = await get(profile, "slug=cj-kirst");
+  assert.equal(player.mates.length, 6);
+  assert.ok(player.counts.mates > player.mates.length);
+  assert.equal(player.similar.length, 6);
+  assert.ok(player.peers.length > 0);
+  const calls = global.fetch.mock.calls.map((call) => decodeURIComponent(call.arguments[0]));
+  assert.ok(calls.some((url) => url.includes("key=eq.profile:cj-kirst")));
+  assert.ok(!calls.some((url) => url.includes("pool:career:") || url.includes("seasons?teamId=")));
+
   const home = await get(page, "path=/home");
   assert.equal(home.leagues.reduce((n, l) => n + l.players, 0), home.playerCount);
   const league = await get(page, "path=/league&id=ncaa-d1");

@@ -230,7 +230,11 @@ export default async (req: Request, context: { ip?: string; geo?: unknown }) => 
   }
 
   try {
-    const html = render(await shell(), meta);
+    // Start the same-origin profile request while the app bundle is downloading.
+    const rendered = render(await shell(), meta);
+    const html = oldSlug
+      ? rendered.replace("<head>", `<head>\n    <link rel="preload" as="fetch" crossorigin href="/data/player?slug=${encodeURIComponent(oldSlug)}">`)
+      : rendered;
     return new Response(html, {
       status: 200,
       headers: {

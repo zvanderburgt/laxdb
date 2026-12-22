@@ -149,6 +149,7 @@ function Profile({ player }: { player: Player }) {
   // dataset, because `data.players` here holds one page's worth of people (src/lib/slice.ts)
   const slice = sliceFor(player.slug);
   const mates = useMemo(() => slice?.mates ?? teammatesOf(player), [player.id, slice]);
+  const mateCount = slice?.counts.mates ?? mates.length;
   const similar = useMemo(() => slice?.similar ?? similarTo(player, 6), [player.id, slice]);
   const peers = useMemo(() => slice?.peers ?? peerRanks(player), [player.id, slice]);
   // derived honors: the selection sheets and the award archive, not an editorial field
@@ -461,7 +462,7 @@ function Profile({ player }: { player: Player }) {
 
           {mates.length ? (
             <Card>
-              <div className="eyebrow">Teammates · {mates.length}</div>
+              <div className="eyebrow">Teammates · {mateCount}</div>
               <div className="mate-list">
                 {mates.slice(0, 6).map((m) => (
                   <Link key={m.id} to={`/player/${m.slug}`} className="leader-mini">
@@ -479,8 +480,8 @@ function Profile({ player }: { player: Player }) {
                   </Link>
                 ))}
               </div>
-              {mates.length > 6 ? (
-                <p className="muted small mate-more">and {mates.length - 6} more from the same rosters</p>
+              {mateCount > 6 ? (
+                <p className="muted small mate-more">and {mateCount - 6} more from the same rosters</p>
               ) : null}
             </Card>
           ) : null}

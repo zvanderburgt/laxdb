@@ -15,6 +15,7 @@ export type PlayerSlice = {
   player: Player;
   peers: PeerRank[];
   similar: Similar[];
+  /** The six displayed cards. counts.mates includes everyone who shared a roster. */
   mates: Player[];
   teams: Team[];
   leagues: League[];

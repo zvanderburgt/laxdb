@@ -641,20 +641,10 @@ export async function loadPlayerBySlug(slug: string): Promise<Player | null> {
   } catch {
     return null;
   }
-  if (!slice?.player) return null;
-  const players = [slice.player, ...(slice.mates ?? []), ...(slice.similar ?? []).map((s) => s.player)];
-  for (const p of players) normalizePlayer(p);
-  for (const p of players) {
-    playerById.set(p.id, p);
-    playerBySlug.set(p.slug, p);
-  }
-  for (const t of slice.teams ?? []) {
-    t.logo = assetUrl(t.logo);
-    teamById.set(t.id, t);
-    teamBySlug.set(t.slug, t);
-  }
-  for (const l of slice.leagues ?? []) leagueById.set(l.id, l);
-  playerBySlug.set(slug, slice.player);
+  // A click from /players needs the same peer ranks, games and teammate count
+  // as a direct visit. Ignore answers for a profile the visitor already left.
+  if (!slice?.player || sliceSlug() !== slug) return null;
+  applyPlayerSlice(slice);
   return slice.player;
 }
 

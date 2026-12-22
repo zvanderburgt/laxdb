@@ -45,5 +45,5 @@ if (show(gotSimilar) !== show(wantSim)) {
   console.log("  api  ", show(gotSimilar));
   console.log("  local", show(wantSim));
 }
-console.log("teammates", body.mates.length, body.mates.slice(0, 3).map((m: any) => m.name));
+console.log("teammates", body.counts.mates, body.mates.slice(0, 3).map((m: any) => m.name));
 console.log("teams", body.teams.length, "leagues", body.leagues.length, "history", Boolean(body.history));
