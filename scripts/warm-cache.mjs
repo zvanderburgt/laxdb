@@ -48,7 +48,7 @@ const tally = { hit: 0, stale: 0, miss: 0 };
 let failures = 0;
 
 for (const route of ROUTES) {
-  const url = `${BASE}/data/page?path=${encodeURIComponent(route)}`;
+  const url = `${BASE}/data/page?path=${encodeURIComponent(route)}${route === "/leaders" ? "&board=2" : ""}`;
   const started = Date.now();
   try {
     const res = await fetch(url, { headers });

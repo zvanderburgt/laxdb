@@ -120,7 +120,7 @@ function sliceSlug(): string | null {
 }
 
 /** Routes the database answers through /data/page (docs/supabase-migration.md, "route coverage"). */
-const PAGE_ROUTES = new Set(["/leagues", "/teams", "/coaches", "/leaders", "/history", "/origins", "/scores"]);
+const PAGE_ROUTES = new Set(["/leagues", "/teams", "/coaches", "/history", "/origins", "/scores"]);
 /** routes that carry their identity in the path: /league/<id> */
 const PAGE_PREFIXES = new Map([
   ["/league", "id"],
@@ -131,11 +131,17 @@ function pageRouteFor(rawPath: string): { route: string; query: Record<string, s
   const path = rawPath.replace(/\/+$/, "") || "/";
   // the home page is "/" on the site and "/home" to the endpoint
   if (path === "/") return { route: "/home", query: {} };
+  // Keep full-board responses from older deployments out of the paged cache.
+  if (path === "/leaders") return { route: path, query: { board: "2" } };
   if (PAGE_ROUTES.has(path)) return { route: path, query: {} };
   const segs = path.split("/").filter(Boolean);
   if (segs.length === 2) {
     const param = PAGE_PREFIXES.get(`/${segs[0]}`);
-    if (param) return { route: `/${segs[0]}`, query: { [param]: decodeURIComponent(segs[1]) } };
+    if (param) {
+      const query = { [param]: decodeURIComponent(segs[1]) };
+      if (param === "id") query.board = "2";
+      return { route: `/${segs[0]}`, query };
+    }
   }
   return null;
 }

@@ -48,7 +48,7 @@ async function leaguesPage() {
   const [leagues, teamCounts, leagueTotals, topScorers] = await Promise.all([
     rows<LeagueRow>(`leagues?select=${LEAGUE_COLUMNS}&order=name`),
     rows<{ leagueId: string }>("teams?select=leagueId"),
-    rows<{ leagueId: string; players: number }>("league_totals?select=leagueId,players"),
+    rows<{ leagueId: string; players: number }>("league_summary?select=leagueId,players"),
     rows<ListRow>(
       "league_top_scorer?select=slug,id,name,position,positionName,teamId,leagueId,photo,pts",
     ),
@@ -144,94 +144,36 @@ async function coachesPage() {
   return { route: "/coaches", leagues, teams };
 }
 
-/**
- * The leaders page ranks inside one competition, so this branch takes the league and the scope rather
- * than shipping all 53k season rows: a league-season is a few hundred KB, and the edge caches each
- * combination.
- *
- * The page can also rank a player's *career within that league* (`career_by_league`) and by a
- * league-relative index, which needs the competition's own points per game.
- */
+/** SQL ranks the full competition. Only its top 25 and qualification metadata travel. */
 async function leadersPage(params: URLSearchParams) {
   const scope = params.get("scope") === "career" ? "career" : "season";
-  // the page's default is the first league the dataset lists, so the order has to travel with it
-  let league = params.get("league") ?? "";
-  const [leagues, teams, stamp, seen] = await Promise.all([
+  const [leagues, stamp, summaries] = await Promise.all([
     rows<LeagueRow>("leagues?select=id,name,short,level,type,country,tier&order=ord"),
-    rows<{ id: string; shortName: string; name: string }>("teams?select=id,shortName,name"),
     rows<{ body: { generated?: string } }>("snapshots?key=eq.meta&select=body&limit=1"),
-    league ? Promise.resolve([]) : rows<{ leagueId: string }>("league_seasons?select=leagueId"),
+    rows<{ leagueId: string; seasons: number[] }>("league_summary?select=leagueId,seasons"),
   ]);
-  if (!league) {
-    // every league with seasons, not one row: the find below walks the leagues in dataset order and
-    // takes the first that has any. `limit=1` only worked while the pager ignored it.
-    league = leagues.find((l) => seen.some((s) => s.leagueId === l.id))?.id ?? leagues[0]?.id ?? "";
-  }
-  const seasons = await rows<{ season: number }>(
-    `league_seasons?leagueId=eq.${encodeURIComponent(league)}&select=season`,
+  const years = new Map(summaries.map((s) => [s.leagueId, s.seasons.map(String)]));
+  const league = leagues.find((l) => l.id === params.get("league"))?.id ??
+    leagues.find((l) => years.get(l.id)?.length)?.id ?? leagues[0]?.id ?? "";
+  const seasons = years.get(league) ?? [];
+  const season = seasons.find((s) => s === params.get("season")) ?? seasons[0] ?? "";
+  const pos = params.get("pos") ?? "all";
+  const stat = params.get("stat") ?? "pts";
+  const args = new URLSearchParams({
+    competition: league, period: scope === "career" ? "0" : season || "-1", stat, pos,
+  });
+  const [board] = await rows<{ leaguePpg: number; minGames: number; hasAdj: boolean; rows: any[] }>(
+    `rpc/ranked_leaders?${args}&limit=1`,
   );
-  const seasonList = seasons.map((s) => String(s.season)).sort().reverse();
-  const season = params.get("season") ?? seasonList[0] ?? "";
-
-  const needAdj = scope === "season" && (league === "ncaa-d1" || league === "pll");
-  // one row per entry, identity included; a split season has two rows, and the page's `.find()`
-  // means the first one in the player's own order
-  const [raw, adj] = await Promise.all([
-    scope === "career"
-      ? rows<any>(
-          // both filters matter: the man must *be* in this league now, and the seasons summed must be
-          // this league's (his junior career does not belong on his college board)
-          `leader_career?playerLeague=eq.${encodeURIComponent(league)}` +
-            `&leagueId=eq.${encodeURIComponent(league)}&select=*&order=pts.desc`,
-        )
-      : rows<any>(
-          // the board filters on the player's *current* league, which is what the page does — a man
-          // whose newest row is a summer box league still appears on his college board
-          `leader_season?playerLeague=eq.${encodeURIComponent(league)}&season=eq.${Number(season)}` +
-            `&select=*&order=ord`,
-        ),
-    needAdj
-      ? rows<{ playerSlug: string; adjusted: number }>(
-          `player_adj?season=eq.${encodeURIComponent(season)}&select=playerSlug,adjusted`,
-        )
-      : Promise.resolve([]),
-  ]);
-
-  const teamName = new Map(teams.map((t) => [t.id, t.shortName || t.name]));
-
-  const firstPerPlayer = new Map<string, any>();
-  for (const r of raw) if (!firstPerPlayer.has(r.slug)) firstPerPlayer.set(r.slug, r);
-
-  const out = [...firstPerPlayer.values()]
-    .sort((a, b) => (b.pts ?? 0) - (a.pts ?? 0))
-    .map((r) => ({
-      slug: r.slug, name: r.name, position: r.position, positionName: r.positionName,
-      teamId: r.teamId, photo: r.photo, team: teamName.get(r.teamId) ?? "",
-      gp: r.gp ?? 0, g: r.g ?? 0, a: r.a ?? 0, pts: r.pts ?? 0, sh: r.sh ?? 0, gb: r.gb ?? 0,
-      ct: r.ct ?? 0, foW: r.foW ?? 0, foA: r.foA ?? 0, sv: r.sv ?? 0, ga: r.ga ?? 0,
-      w: r.w ?? 0, l: r.l ?? 0,
-    }));
-
-  // the Opp-adj board needs the weighting, which the loader resolved to one number per player-season;
-  // only the two competitions with a game log can carry it
-  if (needAdj) {
-    const byPlayer = new Map(adj.map((a) => [a.playerSlug, a.adjusted]));
-    for (const r of out) (r as any).adj = byPlayer.get(r.slug) ?? null;
-  }
-
-  const gp = out.reduce((n, r) => n + r.gp, 0);
-  const pts = out.reduce((n, r) => n + r.pts, 0);
-
+  if (!board) throw new Error("Missing leaderboard metadata");
   return {
-    route: "/leaders",
-    generated: stamp[0]?.body?.generated ?? "",
-    league,
-    scope,
-    season,
-    seasons: seasonList,
-    leagues,
-    leaguePpg: gp ? pts / gp : 0,
-    rows: out,
+    route: "/leaders", generated: stamp[0]?.body?.generated ?? "",
+    league, scope, season, seasons, leagues, stat, pos, ...board,
+    rows: board.rows.map((r) => ({
+      ...r, gp: r.gp ?? 0, g: r.g ?? 0, a: r.a ?? 0, pts: r.pts ?? 0,
+      sh: r.sh ?? 0, gb: r.gb ?? 0, ct: r.ct ?? 0, foW: r.foW ?? 0, foA: r.foA ?? 0,
+      sv: r.sv ?? 0, ga: r.ga ?? 0, w: r.w ?? 0, l: r.l ?? 0,
+    })),
   };
 }
 
@@ -241,6 +183,23 @@ async function leadersPage(params: URLSearchParams) {
  */
 const LEAGUE_PLAYER_COLUMNS =
   "slug,name,position,positionName,teamId,photo,season,gp,g,a,pts,sh,gb,ct,foW,foA,sv,ga,w,l";
+
+async function leagueBoard(params: URLSearchParams) {
+  const league = encodeURIComponent(params.get("id") ?? "");
+  const pos = params.get("pos") ?? "all";
+  const stat = params.get("stat") ?? "pts";
+  const sort = params.get("sort") ?? "val";
+  const column = ["gp", "g", "a", "pts", "ppg"].includes(sort) ? sort :
+    ["pts", "g", "a", "gb", "ct", "svp"].includes(stat) ? stat : "pts";
+  const dir = params.get("dir") === "asc" ? "asc" : "desc";
+  const filters = (pos === "all" ? "" : `&position=eq.${encodeURIComponent(pos)}`) +
+    (stat === "svp" ? "&sv=gt.0" : "");
+  const tie = column === "pts" ? "" : ",pts.desc";
+  return rows<any>(
+    `league_board?playerLeague=eq.${league}&gp=gte.3${filters}&select=${LEAGUE_PLAYER_COLUMNS}` +
+      `&order=${column}.${dir}${tie},slug.asc&limit=40`,
+  );
+}
 
 async function leaguePage(params: URLSearchParams) {
   const id = params.get("id") ?? "";
@@ -252,14 +211,12 @@ async function leaguePage(params: URLSearchParams) {
     rows<any>(
       `teams?leagueId=eq.${enc}&select=id,slug,name,shortName,logo,colors,record,conference&order=name`,
     ),
-    rows<{ players: number; careerGoals: number }>(`league_totals?leagueId=eq.${enc}&select=*`),
+    rows<{ players: number; careerGoals: number; positions: Record<string, number> }>(`league_summary?leagueId=eq.${enc}&select=*`),
     rows<{ kind: string; label: string; n: number }>(
       `league_origins?leagueId=eq.${enc}&select=kind,label,n&order=n.desc&limit=400`,
     ),
     rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
-    rows<any>(
-      `league_player_current?playerLeague=eq.${enc}&select=${LEAGUE_PLAYER_COLUMNS}&order=pts.desc`,
-    ),
+    leagueBoard(params),
   ]);
   const league = leagues[0];
   if (!league) return { route: "/league", error: "not found" };
@@ -278,6 +235,7 @@ async function leaguePage(params: URLSearchParams) {
     teams,
     players: totals[0]?.players ?? rowsOut.length,
     careerGoals: totals[0]?.careerGoals ?? 0,
+    positions: totals[0]?.positions ?? {},
     span,
     origins: { schools: top("school"), towns: top("town") },
     rows: rowsOut.map((r) => ({
@@ -853,7 +811,7 @@ async function homePage() {
   const [leagues, totals, teamRows, metaSnap, history, board, featuredList, ...spotlightPools] =
     await Promise.all([
       rows<any>("leagues?select=*&order=ord"),
-      rows<{ leagueId: string; players: number }>("league_totals?select=*"),
+      rows<{ leagueId: string; players: number }>("league_summary?select=leagueId,players"),
       rows<any>("teams?select=id,leagueId,slug,name,shortName,colors,logo,conference,record&order=name"),
       rows<{ body: any }>("snapshots?key=eq.meta&select=body&limit=1"),
       rows<{ body: any }>("snapshots?key=eq.history&select=body&limit=1"),
@@ -863,7 +821,7 @@ async function homePage() {
         `league_leaderboard?select=playerLeague,slug,name,position,positionName,photo,teamId,playerTeamId,classYear,gp,g,a,pts,gb,ct,sv,ga,${ranks.join(",")}` +
           `&or=(${ranks.map((r) => `${r}.lte.6`).join(",")})`,
       ),
-      rows<any>("featured_attackers?select=*"),
+      rows<any>("home_attackers?select=*&order=careerPts.desc"),
       ...spotlightSpec.map(([leagueId]) =>
         rows<any>(
           `player_list?leagueId=eq.${encodeURIComponent(leagueId)}&peakGp=gte.12&peakPts=gt.0` +
@@ -1000,6 +958,10 @@ export default async function handler(req: Request): Promise<Response> {
     }
     if (path === "/snapshot") {
       return new Response(JSON.stringify(await snapshotPage(url.searchParams)), { headers: CACHE_HEADERS });
+    }
+    if (path === "/league-board") {
+      const board = await leagueBoard(url.searchParams);
+      return new Response(JSON.stringify(board), { headers: CACHE_HEADERS });
     }
     if (path === "/league") {
       return new Response(JSON.stringify(await leaguePage(url.searchParams)), { headers: CACHE_HEADERS });

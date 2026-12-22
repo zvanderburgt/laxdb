@@ -129,10 +129,11 @@ export type PageSlice =
   | {
       route: "/league"; league: League; teams: TeamRow[]; players: number; careerGoals: number;
       span: [string, string]; origins: { schools: OriginRow[]; towns: OriginRow[] };
-      rows: LeagueRowSlice[];
+      positions: Record<string, number>; rows: LeagueRowSlice[];
     }
   | {
       route: "/leaders"; generated: string; league: string; scope: "season" | "career"; season: string;
+      stat: string; pos: string; minGames: number; hasAdj: boolean;
       seasons: string[]; leagues: League[]; leaguePpg: number; rows: LeaderRow[];
     }
   | { route: string; [k: string]: unknown };

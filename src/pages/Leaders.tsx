@@ -104,9 +104,7 @@ function linkTeam(name: string) {
 type LeadersSlice = Extract<PageSlice, { route: "/leaders" }>;
 
 export default function Leaders() {
-  /* A database-backed load carries one competition's rows. Changing the league, the scope or the
-   * season asks for that competition's rows again — the edge caches each combination, so the second
-   * look at a league costs almost nothing. */
+  // Each database response contains just the selected top 25 and its qualification metadata.
   const first = pageSlice("/leaders") as LeadersSlice | null;
   const [remote, setRemote] = useState<LeadersSlice | null>(first);
 
@@ -153,27 +151,6 @@ export default function Leaders() {
   // the server selects the latest instead of querying for an empty season.
   const changingLeague = remote && remote.league !== leagueId;
   const activeSeason = season && (changingLeague || seasons.includes(season)) ? season : seasons[0];
-  const pending = !!remote && (remote.league !== leagueId || remote.scope !== scope ||
-    remote.season !== (activeSeason ?? ""));
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
-
-  React.useEffect(() => {
-    setFailed(false);
-    if (!pending) return;
-    const ctl = new AbortController();
-    const qs = new URLSearchParams({ path: "/leaders", league: leagueId, scope, v: first?.generated ?? "" });
-    if (activeSeason) qs.set("season", activeSeason);
-    fetch(`/data/page?${qs}`, { signal: ctl.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Leaderboard unavailable");
-        const next: LeadersSlice = await response.json();
-        if (!ctl.signal.aborted) setRemote(next);
-      })
-      .catch(() => { if (!ctl.signal.aborted) setFailed(true); });
-    return () => ctl.abort();
-  }, [leagueId, scope, activeSeason, pending, first, retry]);
-
   const rows = useMemo<Row[]>(() => {
     if (remote) {
       return remote.rows.map((r: LeaderRow) => ({
@@ -220,7 +197,7 @@ export default function Leaders() {
     const idx = indexCat(leaguePpg);
     // only the competitions we hold a game log for can be re-weighted
     const hasLogs = leagueId === "ncaa-d1" || leagueId === "pll";
-    const supplied = scope === "season" && remote?.rows.some((r) => r.adj != null);
+    const supplied = scope === "season" && remote?.hasAdj;
     const adj = supplied
       ? {
           key: "adj",
@@ -237,6 +214,27 @@ export default function Leaders() {
     return [...CATS, ...(idx ? [idx] : []), ...(adj ? [adj] : [])];
   }, [leaguePpg, scope, activeSeason, games, leagueId, remote]);
   const cat = cats.find((c) => c.key === catKey) ?? cats[0];
+
+  const pending = !!remote && (remote.league !== leagueId || remote.scope !== scope ||
+    remote.season !== (activeSeason ?? "") || remote.stat !== cat.key || remote.pos !== pos);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  React.useEffect(() => {
+    setFailed(false);
+    if (!pending) return;
+    const ctl = new AbortController();
+    const qs = new URLSearchParams({ path: "/leaders", league: leagueId, scope, stat: cat.key, pos, v: first?.generated ?? "" });
+    if (activeSeason) qs.set("season", activeSeason);
+    fetch(`/data/page?${qs}`, { signal: ctl.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Leaderboard unavailable");
+        const next: LeadersSlice = await response.json();
+        if (!ctl.signal.aborted) setRemote(next);
+      })
+      .catch(() => { if (!ctl.signal.aborted) setFailed(true); });
+    return () => ctl.abort();
+  }, [leagueId, scope, activeSeason, pos, cat.key, pending, first, retry]);
 
   React.useEffect(() => {
     if (pending) return;
@@ -256,6 +254,13 @@ export default function Leaders() {
   }, [leagueId, scope, activeSeason, pos, cat.key, pending]);
 
   const board = useMemo(() => {
+    if (remote) {
+      const list = rows.flatMap((r) => {
+        const v = cat.value(r);
+        return v === null ? [] : [{ r, v }];
+      });
+      return { list, minGames: remote.minGames };
+    }
     const inGroup = (position: string) => {
       if (pos === "all") return true;
       if (pos === "G") return position === "G";
@@ -284,7 +289,7 @@ export default function Leaders() {
       .sort((a, b) => (cat.asc ? a.v - b.v : b.v - a.v))
       .slice(0, 25);
     return { list, minGames };
-  }, [rows, cat, pos]);
+  }, [rows, cat, pos, remote]);
 
   /* changing the ranked stat or the position filter re-ranks the same people:
      the rows slide to their new place rather than cutting to a new list */

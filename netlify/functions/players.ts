@@ -1,14 +1,4 @@
-/**
- * /data/players — the players table's page of rows, answered from Postgres.
- *
- * Step 3 of docs/supabase-migration.md. The page has always shown 150 rows and said "narrow the
- * filters to see more", but it needed all 26,234 players in memory to work out which 150 and how
- * many matched. The database does that now and the browser receives the page.
- *
- * The filters, the sort keys and the search matcher are the *same* rules as src/pages/Players.tsx:
- * the hard filters run in SQL to narrow the set, then the query matcher, the comparator and the
- * count run here over the narrowed rows using `searchKey`, which is imported rather than copied.
- */
+/** /data/players — PostgreSQL filters and sorts before returning at most 150 rows. */
 import { searchKey } from "../../src/lib/data";
 import { rows, pageWithCount, CACHE_HEADERS, databaseError } from "../lib/supabase";
 
@@ -53,41 +43,6 @@ type Row = {
 };
 
 const words = (s: string | null | undefined) => searchKey(s ?? "").split(" ").filter(Boolean);
-
-/** Mirrors `playerMatchesQuery`: every query token prefixes a word of the name, club or school. */
-function matches(row: Row, tokens: string[], teamWords: string[]): boolean {
-  if (!tokens.length) return true;
-  const nameWords = words(row.name);
-  const schoolWords = words(row.highSchool);
-  return tokens.every(
-    (t) =>
-      nameWords.some((w) => w.startsWith(t)) ||
-      teamWords.some((w) => w.startsWith(t)) ||
-      schoolWords.some((w) => w.startsWith(t)),
-  );
-}
-
-const num = (v: number | null | undefined) => Number(v ?? 0);
-
-/** The table's 13 sort keys, in the page's own arithmetic. */
-function value(row: Row, sort: string): string | number {
-  switch (sort) {
-    case "name": return row.name;
-    case "position": return row.position ?? "";
-    case "team": return row.teamId ?? "";
-    case "classYear": return num(row.classYear);
-    case "gp": return num(row.gp);
-    case "g": return num(row.g);
-    case "a": return num(row.a);
-    case "pts": return num(row.pts);
-    case "gb": return num(row.gb);
-    case "ppg": return num(row.ppg);
-    case "shp": return row.sh ? (num(row.g) / num(row.sh)) * 100 : 0;
-    case "fop": return row.foA ? (num(row.foW) / num(row.foA)) * 100 : 0;
-    case "svp": return num(row.sv) + num(row.ga) ? (num(row.sv) / (num(row.sv) + num(row.ga))) * 100 : 0;
-    default: return num(row.pts);
-  }
-}
 
 export default async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
@@ -145,95 +100,30 @@ export default async function handler(req: Request): Promise<Response> {
     const tokens = words(q);
     const sortCol = SORT_COLUMN[sort] ?? "pts";
 
-    // Fast path: once the loader has written `player_list_facets` and the materialised `player_list`,
-    // push filtering, sorting and LIMIT 150 into SQL (~60 KB instead of 10.5 MB).
-    if (savedFacets && !tokens.length && !hs) {
-      const orderExpr = `${sortCol}.${dir === "asc" ? "asc.nullsfirst" : "desc.nullslast"},slug.asc`;
-      const { rows: pageRows, total } = await pageWithCount<Row>(
-        `player_list?select=${LIST_COLUMNS}${filterQs}&order=${orderExpr}`,
-        LIMIT,
-        0,
-      );
-      return new Response(
-        JSON.stringify({
-          total,
-          universe: savedFacets.universe,
-          rows: pageRows.map(decorate),
-          leagues,
-          facets: {
-            positions: savedFacets.positionsByLeague[league] ?? savedFacets.positionsByLeague.all ?? [],
-            years: savedFacets.years,
-            states: savedFacets.states,
-          },
-          range,
-        }),
-        { headers: CACHE_HEADERS },
-      );
-    }
-
-    // Text-search path (or pre-migration fallback): narrow in SQL first when facets are available,
-    // then apply exact `searchKey` token matching and comparator in JS.
-    const teamWordsById = new Map(
-      teams.map((t) => [t.id, words(`${t.name} ${t.shortName}`)]),
+    if (!savedFacets) throw new Error("Player list facets missing from the latest refresh");
+    // Each normalized token must prefix a word, even when tokens match different fields.
+    // LIKE patterns contain only letters, digits and spaces after searchKey.
+    const school = searchKey(hs);
+    const table = tokens.length || school ? "searchable_players" : "player_list";
+    const search = tokens.map((token) => `&words=like.*%20${token}*`).join("") +
+      (school ? `&school=like.*${encodeURIComponent(school)}*` : "");
+    const orderExpr = `${sortCol}.${dir === "asc" ? "asc.nullsfirst" : "desc.nullslast"},slug.asc`;
+    const { rows: pageRows, total } = await pageWithCount<Row>(
+      `${table}?select=${LIST_COLUMNS}${filterQs}${search}&order=${orderExpr}`,
+      LIMIT,
+      0,
     );
-
-    const all = savedFacets
-      ? await rows<Row>(`player_list?select=${LIST_COLUMNS}${filterQs}`)
-      : await rows<Row>(`player_list?select=${LIST_COLUMNS}`);
-
-    const narrowed = savedFacets
-      ? hs
-        ? all.filter((r) => searchKey(r.highSchool ?? "").includes(searchKey(hs)))
-        : all
-      : all.filter((r) => {
-          if (league !== "all" && r.leagueId !== league) return false;
-          if (pos.length && !pos.includes(r.position)) return false;
-          if (year !== "all" && num(r.classYear) !== Number(year)) return false;
-          if (state !== "all" && r.state !== state) return false;
-          if (hs && !searchKey(r.highSchool ?? "").includes(searchKey(hs))) return false;
-          if (minGp && num(r.gp) < Number(minGp)) return false;
-          return true;
-        });
-
-    const matched = narrowed.filter((r) => matches(r, tokens, teamWordsById.get(r.teamId) ?? []));
-
-    const sorted = [...matched].sort((a, b) => {
-      const av = value(a, sort);
-      const bv = value(b, sort);
-      const cmp =
-        typeof av === "string" && typeof bv === "string"
-          ? av.localeCompare(bv)
-          : Number(av) - Number(bv);
-      // a stable tie-break keeps two modes' pages identical, as with similarTo
-      return (dir === "asc" ? cmp : -cmp) || a.slug.localeCompare(b.slug);
-    });
-
-    const facets = savedFacets
-      ? {
+    return new Response(
+      JSON.stringify({
+        total,
+        universe: savedFacets.universe,
+        rows: pageRows.map(decorate),
+        leagues,
+        facets: {
           positions: savedFacets.positionsByLeague[league] ?? savedFacets.positionsByLeague.all ?? [],
           years: savedFacets.years,
           states: savedFacets.states,
-        }
-      : {
-          positions: [
-            ...new Set(
-              all
-                .filter((r) => league === "all" || r.leagueId === league)
-                .map((r) => r.position)
-                .filter(Boolean),
-            ),
-          ],
-          years: [...new Set(all.map((r) => r.classYear).filter(Boolean))].sort((a, b) => num(b) - num(a)),
-          states: [...new Set(all.map((r) => r.state).filter(Boolean))].sort(),
-        };
-
-    return new Response(
-      JSON.stringify({
-        total: matched.length,
-        universe: savedFacets ? savedFacets.universe : all.length,
-        rows: sorted.slice(0, LIMIT).map(decorate),
-        leagues,
-        facets,
+        },
         range,
       }),
       { headers: CACHE_HEADERS },

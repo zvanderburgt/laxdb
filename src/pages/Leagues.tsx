@@ -564,7 +564,7 @@ export function LeaguePage() {
   const slice = pageSlice("/league") as LeagueSlice | null;
   const poolOf = (): { p: Player; s: any }[] => {
     if (slice) {
-      return slice.rows.map((r) => ({
+      return boardRows.map((r) => ({
         p: {
           id: r.slug, slug: r.slug, name: r.name,
           firstName: r.name.split(" ")[0] ?? "",
@@ -598,11 +598,36 @@ export function LeaguePage() {
   // box leagues hold Forward / Transition / Defense / Runner. A code carried over from
   // the previous league page falls back to "all" instead of emptying the table.
   const posOptions = useMemo<string[]>(() => {
+    if (slice) return positionOrder.filter((c) => slice.positions[c] > 0);
     const seen = new Set<string>();
     for (const r of poolOf()) if (r.p.position) seen.add(r.p.position);
     return positionOrder.filter((c) => seen.has(c));
   }, [league?.id, slice]);
   const activePos = pos === "all" || posOptions.includes(pos) ? pos : "all";
+
+  // The initial board travels with the league. Subsequent filters fetch only the 40 rows.
+  const defaultBoard = stat === "pts" && activePos === "all" && sortKey === "val" && sortDir === "desc";
+  const request = slice && !defaultBoard ? new URLSearchParams({
+    path: "/league-board", id, stat, pos: activePos, sort: sortKey, dir: sortDir,
+  }).toString() : "";
+  const [result, setResult] = useState<{ key: string; rows: LeagueSlice["rows"] } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  React.useEffect(() => {
+    setFailed(false);
+    if (!request) return;
+    const ctl = new AbortController();
+    fetch(`${import.meta.env.BASE_URL}data/page?${request}`, { signal: ctl.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("League standings unavailable");
+        const rows: LeagueSlice["rows"] = await res.json();
+        if (!ctl.signal.aborted) setResult({ key: request, rows });
+      })
+      .catch(() => { if (!ctl.signal.aborted) setFailed(true); });
+    return () => ctl.abort();
+  }, [request, retry]);
+  const pending = !!request && result?.key !== request;
+  const boardRows = request ? (pending ? [] : result?.rows ?? []) : slice?.rows ?? [];
 
   if (!league) {
     return (
@@ -614,6 +639,9 @@ export function LeaguePage() {
   }
 
   const pool = poolOf().filter((r) => (activePos === "all" ? true : r.p.position === activePos));
+  const playerCount = slice
+    ? activePos === "all" ? slice.players : slice.positions[activePos] ?? 0
+    : pool.length;
   const rows = pool
     .map(({ p, s }) => {
       const val =
@@ -697,7 +725,7 @@ export function LeaguePage() {
         </div>
         <div className="profile-hero-inner">
           <div className="profile-stats">
-            <Stat label="Players" value={pool.length.toLocaleString()} tone="accent" />
+            <Stat label="Players" value={playerCount.toLocaleString()} tone="accent" />
             <Stat label="Teams" value={teams.length} />
             <Stat label="Career goals" value={totalGoals.toLocaleString()} />
             <Stat
@@ -847,7 +875,11 @@ export function LeaguePage() {
               </tbody>
             </table>
             </div>
-            {rows.length === 0 ? <div className="table-note">No qualifying players for this filter.</div> : null}
+            {pending ? (
+              <div className="table-note" role="status">
+                {failed ? <>Couldn’t load standings. <button onClick={() => setRetry((n) => n + 1)}>Retry</button></> : "Loading standings…"}
+              </div>
+            ) : rows.length === 0 ? <div className="table-note">No qualifying players for this filter.</div> : null}
           </Card>
 
           <div className="stack">

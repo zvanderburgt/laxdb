@@ -1,0 +1,64 @@
+// Run after db:load against a local PostgREST instance with the service_role permissions.
+// LAXDB_TEST_REST=http://127.0.0.1:3000 node --test tests/route-performance.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { build } from "esbuild";
+
+const rest = process.env.LAXDB_TEST_REST;
+async function bundle(name) {
+  const { outputFiles } = await build({
+    entryPoints: [`netlify/functions/${name}.ts`],
+    platform: "node", format: "esm", bundle: true, write: false,
+  });
+  return (await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"))).default;
+}
+
+test("PostgREST returns bounded pages with full-pool counts and qualifiers", { skip: !rest }, async (t) => {
+  const fetchRest = global.fetch;
+  t.mock.method(global, "fetch", (url, options) =>
+    fetchRest(url.replace("http://test.invalid/rest/v1/", rest + "/"), options));
+  process.env.SUPABASE_URL = "http://test.invalid";
+  process.env.SUPABASE_SECRET_KEY = "local-test";
+  const page = await bundle("page");
+  const players = await bundle("players");
+  async function get(handler, query) {
+    const res = await handler(new Request("http://test.invalid/?" + query));
+    const data = await res.json();
+    assert.equal(res.status, 200, data.error);
+    return data;
+  }
+
+  const home = await get(page, "path=/home");
+  assert.equal(home.leagues.reduce((n, l) => n + l.players, 0), home.playerCount);
+  const league = await get(page, "path=/league&id=ncaa-d1");
+  assert.equal(league.rows.length, 40);
+  assert.equal(league.players, home.leagues.find((l) => l.id === "ncaa-d1").players);
+  assert.ok(league.positions.G > 40);
+  const goalies = await get(page, "path=/league-board&id=ncaa-d1&pos=G&stat=svp");
+  assert.equal(goalies.length, 40);
+  assert.ok(goalies.every((r) => r.position === "G" && r.gp >= 3 && r.sv > 0));
+  const rate = (r) => r.sv / (r.sv + r.ga);
+  assert.ok(goalies.every((r, i) => !i || rate(r) <= rate(goalies[i - 1])));
+
+  const leaders = await get(page, "path=/leaders&league=ncaa-d1&season=2026");
+  const gaa = await get(page, "path=/leaders&league=ncaa-d1&season=2026&stat=gaa");
+  assert.equal(gaa.leaguePpg, leaders.leaguePpg);
+  assert.equal(gaa.rows.length, 25);
+  assert.ok(gaa.rows.every((r, i, rows) => r.gp >= gaa.minGames && r.ga >= 10 &&
+    (!i || r.ga / r.gp >= rows[i - 1].ga / rows[i - 1].gp)));
+  const career = await get(page, "path=/leaders&league=ncaa-d1&scope=career&pos=M&stat=fop");
+  assert.equal(career.rows.length, 25);
+  assert.ok(career.rows.every((r) => ["M", "FO", "SSDM"].includes(r.position) && r.foA >= 25));
+  const empty = await get(page, "path=/leaders&league=ncaa-d1&pos=G&stat=fop&season=2026");
+  assert.equal(empty.leaguePpg, leaders.leaguePpg);
+  assert.deepEqual(empty.rows, []);
+  assert.equal(empty.minGames, 0);
+
+  const search = await get(players, "q=CJ%20Ki%E2%80%99rst");
+  assert.ok(search.rows.some((r) => r.slug === "cj-kirst"));
+  assert.ok(search.rows.every((r) => /cj/i.test([r.name, r.teamName, r.teamShort, r.highSchool].join(" "))));
+  const school = await get(players, "hs=prep");
+  assert.ok(school.total > 150);
+  assert.equal(school.rows.length, 150);
+  assert.ok(school.rows.every((r) => /prep/i.test(r.highSchool)));
+});

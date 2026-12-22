@@ -51,10 +51,11 @@ if (check) {
 
 /* ------------------------------- credentials ------------------------------- */
 
-if (!existsSync(ENV_PATH)) skip(`no ${ENV_PATH}`);
-for (const line of readFileSync(ENV_PATH, "utf8").split("\n")) {
-  const hit = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-  if (hit) process.env[hit[1]] ??= hit[2].trim();
+if (existsSync(ENV_PATH)) {
+  for (const line of readFileSync(ENV_PATH, "utf8").split("\n")) {
+    const hit = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    if (hit) process.env[hit[1]] ??= hit[2].trim();
+  }
 }
 if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY) {
   skip("SUPABASE_URL / SUPABASE_SECRET_KEY are not set");
@@ -108,7 +109,7 @@ const block =
   safe +
   `</script><!--seed:end-->`;
 
-writeFileSync(SHELL, html.replace(MARK, block));
+writeFileSync(SHELL, html.replace(MARK, () => block));
 
 const before = Buffer.byteLength(html);
 const after = statSync(SHELL).size;

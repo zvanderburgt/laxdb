@@ -177,6 +177,15 @@ There is also a **CMS in progress**: an in-place editor behind admin auth that w
 keyed by entity id rather than editing `data.json`, so a re-import can never cost a correction
 (`docs/cms.md`).
 
+## Database rollout
+
+Run `npm run db:load` with the current dataset **before deploying the updated functions**.
+The loader installs `supabase/route-performance.sql` on its first refresh and populates the
+new materialized views in the same transaction. On subsequent runs it rebuilds them after
+`player_list`. The existing views stay available for older functions. The loader needs the
+database owner connection in `SUPABASE_DB_URL`. The Netlify build needs `SUPABASE_URL`
+and `SUPABASE_SECRET_KEY` in its build environment to embed the homepage.
+
 ## Development
 
 ```bash
