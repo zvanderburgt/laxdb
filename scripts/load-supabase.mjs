@@ -454,7 +454,16 @@ async function verifyAndBuildPools() {
   /* ------------------------- materialised views ----------------------------- */
   /* Refresh the heavy derived views inside the same transaction so readers never wait on
    * multi-second aggregations over 26k players and 53k season rows. */
-  const matviews = ["player_list", "team_totals", "league_leaderboard", "team_roster", "player_lookup"];
+  // Bootstrap existing installations as well as fresh databases. The DDL and first
+  // population commit together, so PostgREST never sees unpopulated views.
+  const installed = await client.query("select to_regclass('public.leader_lines') as board");
+  if (!installed.rows[0].board) {
+    await client.query(readFileSync(new URL("../supabase/route-performance.sql", import.meta.url), "utf8"));
+  }
+  const matviews = [
+    "player_list", "team_totals", "league_leaderboard", "team_roster", "player_lookup",
+    "league_board", "league_summary", "home_attackers", "searchable_players", "leader_lines",
+  ];
   const mvStart = Date.now();
   for (const mv of matviews) {
     await client.query(`refresh materialized view public."${mv}"`);
