@@ -19,7 +19,7 @@ const GROUP_OF: Record<string, Group> = {
 
 type Features = Record<string, number | null>;
 
-function groupOf(p: Player): Group {
+export function groupOf(p: Player): Group {
   return GROUP_OF[p.position] ?? "M";
 }
 
@@ -58,7 +58,7 @@ type Pool = { ids: Player[]; z: Map<string, Features> };
 /** Cache per pool identity: the client passes `data.players`, a server passes its own slice. */
 const poolCaches = new WeakMap<Player[], Map<Group, Pool>>();
 
-function pools(players: Player[] = data.players): Map<Group, Pool> {
+export function pools(players: Player[] = data.players): Map<Group, Pool> {
   const cached = poolCaches.get(players);
   if (cached) return cached;
   const byGroup = new Map<Group, Player[]>();
@@ -106,6 +106,11 @@ function pools(players: Player[] = data.players): Map<Group, Pool> {
 
 export type Similar = { player: Player; score: number };
 
+export function similarityScore(sum: number, count: number): number {
+  const distance = Math.sqrt(sum / count);
+  return Math.max(1, Math.min(99, Math.round(100 * Math.exp(-0.55 * distance))));
+}
+
 export function similarTo(p: Player, n = 6, players: Player[] = data.players): Similar[] {
   const pool = pools(players).get(groupOf(p));
   if (!pool) return [];
@@ -127,8 +132,7 @@ export function similarTo(p: Player, n = 6, players: Player[] = data.players): S
       count += 1;
     }
     if (count < 3) continue;
-    const d = Math.sqrt(sum / count);
-    const score = Math.max(1, Math.min(99, Math.round(100 * Math.exp(-0.55 * d))));
+    const score = similarityScore(sum, count);
     scored.push({ player: other, score });
   }
   return scored

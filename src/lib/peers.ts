@@ -33,70 +33,39 @@ export function peerRanks(player: Player, players: Player[] = data.players): Pee
   );
   if (!season) return [];
 
-  const row = player.seasons.find((s) => s.season === season);
-  if (!row) return [];
+  const codes = peerGroupOf(player.position);
+  const peers = players.filter((p) => p.leagueId === player.leagueId && codes.includes(p.position));
+  return rankGroup(peers, season, player.position === "G").get(player.id) ?? [];
+}
 
-  const group = peerGroupOf(player.position);
-  const isGoal = player.position === "G";
-
-  const peers = players.filter(
-    (p) => p.leagueId === player.leagueId && group.includes(p.position),
-  );
-
+/** Rank the entire group once when the importer builds every profile. */
+export function rankGroup(peers: Player[], season: string, goalie: boolean): Map<string, PeerRank[]> {
+  const ranks = new Map<string, PeerRank[]>();
   const values = new Map<string, number>();
+  const goals = new Map<string, number>();
   for (const p of peers) {
+    // The first line wins when a player changed clubs during a season.
     const s = p.seasons.find((x) => x.season === season);
-    if (!s) continue;
-    const gp = s.gp || 0;
-    if (gp < 5) continue;
-    values.set(p.id, isGoal ? (s.sv + s.ga > 0 ? (s.sv / (s.sv + s.ga)) * 100 : 0) : (s.pts || 0) / gp);
-  }
-  if (!values.size) return [];
-
-  const mine = isGoal
-    ? row.sv + row.ga > 0
-      ? (row.sv / (row.sv + row.ga)) * 100
-      : 0
-    : (row.pts || 0) / Math.max(1, row.gp || 0);
-
-  // ties break on the player id, never on array order: a league with 776 zero-point midfielders was
-  // ranking the same player 1,318th or 1,471st depending on which order the pool arrived in, and the
-  // page reads that number as fact
-  const sorted = [...values.entries()].sort(
-    (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0),
-  );
-  const rank = sorted.findIndex(([id]) => id === player.id) + 1;
-
-  const out: PeerRank[] = [];
-  if (rank > 0) {
-    out.push({
-      label: isGoal ? "Save %" : "Points / game",
-      rank,
-      pool: sorted.length,
-      value: isGoal ? `${mine.toFixed(1)}%` : mine.toFixed(2),
-    });
-  }
-
-  if (!isGoal) {
-    const gVals = peers
-      .map((p) => {
-        const s = p.seasons.find((x) => x.season === season);
-        return s && (s.gp || 0) >= 5 ? { id: p.id, v: (s.g || 0) / Math.max(1, s.gp || 0) } : null;
-      })
-      .filter((x): x is { id: string; v: number } => Boolean(x))
-      .sort((a, b) => b.v - a.v || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const gRank = gVals.findIndex((x) => x.id === player.id) + 1;
-    if (gRank > 0) {
-      out.push({
-        label: "Goals / game",
-        rank: gRank,
-        pool: gVals.length,
-        value: ((row.g || 0) / Math.max(1, row.gp || 0)).toFixed(2),
-      });
+    if (!s || !(s.gp >= 5)) continue;
+    if (goalie) {
+      values.set(p.id, s.sv + s.ga > 0 ? (s.sv / (s.sv + s.ga)) * 100 : 0);
+    } else {
+      values.set(p.id, (s.pts || 0) / s.gp);
+      goals.set(p.id, (s.g || 0) / s.gp);
     }
   }
-
-  return out;
+  function append(metric: Map<string, number>, label: string) {
+    // Ties are broken by player id, independent of fetch or roster order.
+    const sorted = [...metric].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    sorted.forEach(([id, value], i) => {
+      const list = ranks.get(id) ?? [];
+      list.push({ label, rank: i + 1, pool: sorted.length, value: goalie ? `${value.toFixed(1)}%` : value.toFixed(2) });
+      ranks.set(id, list);
+    });
+  }
+  append(values, goalie ? "Save %" : "Points / game");
+  if (!goalie) append(goals, "Goals / game");
+  return ranks;
 }
 
 /** Season label used in the copy, e.g. "2026 Division I". */

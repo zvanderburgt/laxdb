@@ -15,6 +15,7 @@
  */
 import { readFileSync, existsSync } from "node:fs";
 import { Client } from "pg";
+import { build } from "esbuild";
 
 const ENV_PATH = process.env.SUPABASE_ENV_FILE ?? "data/supabase-env.txt";
 
@@ -292,12 +293,22 @@ for (const [key, file] of AUX) {
 }
 console.log(`auxiliary snapshots: ${auxSnapshots.map((a) => a.key).join(", ") || "none"}`);
 
+// Run the shared TypeScript scoring rules before opening the refresh transaction.
+const { outputFiles } = await build({
+  entryPoints: ["scripts/profile-snapshots.ts"], bundle: true, write: false,
+  platform: "node", format: "esm", target: "node20",
+});
+const { profileSnapshots } = await import("data:text/javascript;base64," +
+  Buffer.from(outputFiles[0].contents).toString("base64"));
+const profiles = profileSnapshots(data.players);
+if (profiles.length !== players.length) die("Missing player profiles");
+
 const expected = {
   leagues: leagues.length,
   teams: teams.length,
   players: players.length,
   seasons: seasons.length,
-  snapshots: snapshots.length + auxSnapshots.length,
+  snapshots: snapshots.length + auxSnapshots.length + profiles.length,
   player_games: gameRows.length,
   player_adj: adjRows.length,
 };
@@ -395,6 +406,13 @@ try {
       `insert into public.snapshots ("key", "body") values ($1, $2::jsonb)
        on conflict ("key") do update set "body" = excluded."body"`,
       [snap.key, JSON.stringify(snap.body)],
+    );
+  }
+  for (let i = 0; i < profiles.length; i += BATCH) {
+    await client.query(
+      `insert into public.snapshots ("key","body")
+       select "key","body" from jsonb_to_recordset($1::jsonb) as profile("key" text, "body" jsonb)`,
+      [JSON.stringify(profiles.slice(i, i + BATCH))],
     );
   }
   await verifyAndBuildPools();
