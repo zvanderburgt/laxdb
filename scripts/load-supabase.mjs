@@ -295,11 +295,21 @@ console.log(`auxiliary snapshots: ${auxSnapshots.map((a) => a.key).join(", ") ||
 
 // Run the shared TypeScript scoring rules before opening the refresh transaction.
 const { outputFiles } = await build({
-  entryPoints: ["scripts/profile-snapshots.ts"], bundle: true, write: false,
+  stdin: {
+    resolveDir: process.cwd(),
+    contents: `export { profileSnapshots } from "./scripts/profile-snapshots";
+               export { summarizeOrigins } from "./src/lib/origins";`,
+  },
+  bundle: true, write: false,
   platform: "node", format: "esm", target: "node20",
 });
-const { profileSnapshots } = await import("data:text/javascript;base64," +
+const { profileSnapshots, summarizeOrigins } = await import("data:text/javascript;base64," +
   Buffer.from(outputFiles[0].contents).toString("base64"));
+auxSnapshots.push({
+  key: "d1-origins",
+  body: summarizeOrigins(data.players.filter((p) => p.leagueId === "ncaa-d1")
+    .map((p) => ({ teamId: p.teamId, state: p.birthplace?.state, school: p.highSchool }))),
+});
 const profiles = profileSnapshots(data.players);
 if (profiles.length !== players.length) die("Missing player profiles");
 
@@ -488,6 +498,8 @@ async function verifyAndBuildPools() {
     await client.query(`analyze public."${mv}"`);
   }
   console.log(`matviews: ${matviews.join(", ")} (${((Date.now() - mvStart) / 1000).toFixed(1)}s)`);
+
+  await client.query(readFileSync(new URL("../supabase/page-snapshots.sql", import.meta.url), "utf8"));
 
   /* Facets for /data/players so filtered SQL pages never need to scan all 26k rows for dropdowns. */
   const { rows: facetRows } = await client.query(

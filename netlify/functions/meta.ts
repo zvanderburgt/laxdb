@@ -42,14 +42,13 @@ const esc = (s: string) =>
  * It used to be cached for the life of a warm function, which was wrong in a way that only shows
  * up after a deploy: the cached copy carries the previous build's `assets/index-<hash>.js`, and
  * publishing deletes that file. Every entity page (/player, /team, /league) then answered with a
- * shell whose only script 404s — a blank page — until the instance recycled. `index.html` is 2 KB
+ * shell whose only script 404s — a blank page — until the instance recycled. The unseeded shell is small
  * and edge-served from this site, so per-request is the honest cost.
  */
 async function shell(): Promise<string> {
-  const res = await fetch(`${SITE}/index.html`, { headers: { "cache-control": "no-cache" } });
+  const res = await fetch(`${SITE}/shells/app.html`, { headers: { "cache-control": "no-cache" } });
   if (!res.ok) throw new Error(`shell fetch failed: ${res.status}`);
-  // the built shell carries the home page's baked slice; an entity page has no use for 63 KB of it
-  return (await res.text()).replace(/<!--seed:start-->[\s\S]*?<!--seed:end-->/, "");
+  return res.text();
 }
 
 type Meta = {
@@ -230,11 +229,15 @@ export default async (req: Request, context: { ip?: string; geo?: unknown }) => 
   }
 
   try {
-    // Start the same-origin profile request while the app bundle is downloading.
-    const rendered = render(await shell(), meta);
-    const html = oldSlug
-      ? rendered.replace("<head>", `<head>\n    <link rel="preload" as="fetch" crossorigin href="/data/player?slug=${encodeURIComponent(oldSlug)}">`)
-      : rendered;
+    // Match the request plan exactly so the browser reuses the preload.
+    const [, kind, value] = pathname.split("/");
+    const key = decodeURIComponent(value);
+    const query = kind === "team"
+      ? new URLSearchParams({ path: "/team", slug: key })
+      : new URLSearchParams({ path: "/league", id: key, board: "2" });
+    const href = oldSlug ? "/data/player?slug=" + encodeURIComponent(key) : "/data/page?" + query;
+    const html = render(await shell(), meta).replace("<head>",
+      `<head>\n    <link rel="preload" as="fetch" crossorigin href="${href.replaceAll("&", "&amp;")}">`);
     return new Response(html, {
       status: 200,
       headers: {

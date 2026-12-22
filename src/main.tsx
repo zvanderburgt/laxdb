@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { savedAppearance, systemTheme } from "./lib/app";
 import { loadDataset, requestPlans } from "./lib/data";
+import { loadScores } from "./lib/schedule";
 import { loadOverrides } from "./lib/overrides";
 import { fingerprint, readEntry, readSeed, writeEntry } from "./lib/cache";
 import { installPrefetch, warmOnIdle } from "./lib/prefetch";
@@ -111,7 +112,7 @@ const clientOnlyRoute = () =>
 /**
  * Boot order, cheapest source first.
  *
- * The build bakes the landing page's slice into this document, and every other route keeps its last
+ * Public listing pages embed initial data in the document, and every route keeps its last
  * payload in IndexedDB — so a revisit paints without waiting on a function that may be cold, and the
  * live copy replaces it only when the bytes actually changed. The CMS overrides run beside this,
  * never in front of the first paint; a failed revalidation leaves the stored copy on screen instead
@@ -128,6 +129,8 @@ async function boot(): Promise<void> {
   }
 
   const plans = requestPlans();
+  // Start the shared scorecard alongside the page request.
+  if (/^\/(scores|team|history|game|vs)(?:\/|$)/.test(window.location.pathname)) void loadScores();
 
   let overridesReady = false;
   const overrides = loadOverrides().then(() => {

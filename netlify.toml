@@ -13,51 +13,51 @@
 # rule here, or it falls through to the 404 page.
 [[redirects]]
   from = "/players"
-  to = "/index.html"
+  to = "/shells/app.html"
   status = 200
 [[redirects]]
   from = "/teams"
-  to = "/index.html"
+  to = "/shells/teams.html"
   status = 200
 [[redirects]]
   from = "/leagues"
-  to = "/index.html"
+  to = "/shells/leagues.html"
   status = 200
 [[redirects]]
   from = "/coaches"
-  to = "/index.html"
+  to = "/shells/coaches.html"
   status = 200
 [[redirects]]
   from = "/scores"
-  to = "/index.html"
+  to = "/shells/scores.html"
   status = 200
 [[redirects]]
   from = "/leaders"
-  to = "/index.html"
+  to = "/shells/leaders.html"
   status = 200
 [[redirects]]
   from = "/history"
-  to = "/index.html"
+  to = "/shells/history.html"
   status = 200
 [[redirects]]
   from = "/origins"
-  to = "/index.html"
+  to = "/shells/origins.html"
   status = 200
 [[redirects]]
   from = "/compare"
-  to = "/index.html"
+  to = "/shells/app.html"
   status = 200
 [[redirects]]
   from = "/my-roster"
-  to = "/index.html"
+  to = "/shells/app.html"
   status = 200
 [[redirects]]
   from = "/vs/*"
-  to = "/index.html"
+  to = "/shells/app.html"
   status = 200
 [[redirects]]
   from = "/game/*"
-  to = "/index.html"
+  to = "/shells/app.html"
   status = 200
 
 # Hash routing is gone, so every route is served from / or from the meta function.

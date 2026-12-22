@@ -3,70 +3,21 @@ import { useFlipRows } from "../lib/motion";
 import { Link } from "../lib/app";
 import { data, teamById } from "../lib/data";
 import { pageSlice, type PageSlice } from "../lib/page";
-import { region, regionCode } from "../lib/geo";
+import { summarizeOrigins } from "../lib/origins";
 import { BlockList, Card, Empty, Segmented, Term, TeamLogo } from "../components/ui";
-
-type Row = {
-  code: string;
-  name: string;
-  country: "US" | "CA";
-  players: number;
-  share: number;
-  per100k: number;
-  programs: { id: string; n: number }[];
-};
 
 export default function Origins() {
   const [metric, setMetric] = useState<"players" | "rate">("players");
 
-  // a database-backed load carries the birthplace, school and programme, not 26,234 player records
   const slice = pageSlice("/origins") as Extract<PageSlice, { route: "/origins" }> | null;
-  const people = useMemo(() => {
-    if (slice) {
-      return slice.origins.map((o) => ({
-        teamId: o.teamId,
-        highSchool: o.school,
-        birthplace: { state: o.state },
-      }));
-    }
-    return data.players
+  const { rows, schools } = useMemo(() => {
+    if (slice?.summary) return slice.summary;
+    return summarizeOrigins(slice?.origins ?? data.players
       .filter((p) => p.leagueId === "ncaa-d1")
-      .map((p) => ({ teamId: p.teamId, highSchool: p.highSchool, birthplace: p.birthplace }));
+      .map((p) => ({ teamId: p.teamId, state: p.birthplace?.state, school: p.highSchool })));
   }, [slice]);
-
-  const rows = useMemo<Row[]>(() => {
-    const d1 = people;
-    const total = d1.length || 1;
-    const byState = new Map<string, { players: number; programs: Map<string, number> }>();
-
-    for (const p of d1) {
-      const code = regionCode(p.birthplace?.state);
-      if (!code) continue;
-      const entry = byState.get(code) ?? { players: 0, programs: new Map() };
-      entry.players += 1;
-      entry.programs.set(p.teamId, (entry.programs.get(p.teamId) ?? 0) + 1);
-      byState.set(code, entry);
-    }
-
-    const out: Row[] = [];
-    for (const [code, v] of byState) {
-      const meta = region(code);
-      if (!meta) continue;
-      out.push({
-        code,
-        name: meta.name,
-        country: meta.country,
-        players: v.players,
-        share: (v.players / total) * 100,
-        per100k: (v.players / meta.pop) * 100000,
-        programs: [...v.programs]
-          .map(([id, n]) => ({ id, n }))
-          .sort((a, b) => b.n - a.n)
-          .slice(0, 3),
-      });
-    }
-    return out.sort((a, b) => b.players - a.players);
-  }, []);
+  const body = useRef<HTMLTableSectionElement>(null);
+  useFlipRows(body, [metric], { max: 30 });
 
   if (!rows.length) {
     return (
@@ -84,34 +35,7 @@ export default function Origins() {
 
   const sorted = [...rows].sort((a, b) => (metric === "players" ? b.players - a.players : b.per100k - a.per100k));
   const max = Math.max(...sorted.map((r) => (metric === "players" ? r.players : r.per100k)));
-  /* switching players ↔ per-100k re-ranks the same states: they trade places */
-  const body = useRef<HTMLTableSectionElement>(null);
-  useFlipRows(body, [metric], { max: 30 });
   const byRate = [...rows].sort((a, b) => b.per100k - a.per100k);
-  const schools = (() => {
-    const d1 = people.filter((p) => p.highSchool);
-    const map = new Map<string, { name: string; players: number; programs: Map<string, number>; states: Map<string, number> }>();
-    for (const p of d1) {
-      const name = (p.highSchool ?? "").trim();
-      if (!name || name.length < 3) continue;
-      const key = name.toLowerCase();
-      const entry = map.get(key) ?? { name, players: 0, programs: new Map(), states: new Map() };
-      entry.players += 1;
-      entry.programs.set(p.teamId, (entry.programs.get(p.teamId) ?? 0) + 1);
-      const st = regionCode(p.birthplace?.state);
-      if (st) entry.states.set(st, (entry.states.get(st) ?? 0) + 1);
-      map.set(key, entry);
-    }
-    return [...map.values()]
-      .filter((r) => r.players >= 2)
-      .sort((a, b) => b.players - a.players)
-      .slice(0, 40)
-      .map((r) => ({
-        ...r,
-        state: [...r.states.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
-        programs: [...r.programs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3),
-      }));
-  })();
   const usTotal = rows.filter((r) => r.country === "US").reduce((n, r) => n + r.players, 0);
   const caTotal = rows.filter((r) => r.country === "CA").reduce((n, r) => n + r.players, 0);
 

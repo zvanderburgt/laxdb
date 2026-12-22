@@ -38,6 +38,27 @@ test("PostgREST returns bounded pages with full-pool counts and qualifiers", { s
   assert.ok(calls.some((url) => url.includes("key=eq.profile:cj-kirst")));
   assert.ok(!calls.some((url) => url.includes("pool:career:") || url.includes("seasons?teamId=")));
 
+  const team = await get(page, "path=/team&slug=cornell-big-red");
+  assert.ok(team.roster.length && team.seasons.length && team.series.rows.length);
+  assert.equal(team.rosterTotals.players, team.roster.length);
+  const history = await get(page, "path=/history");
+  assert.ok(history.players.length && Array.isArray(history.climbers));
+  const origins = await get(page, "path=/origins&summary=1");
+  assert.ok(origins.summary.rows.length);
+  assert.equal(origins.summary.schools.length, 40);
+  assert.equal(origins.origins, undefined);
+  const leagues = await get(page, "path=/leagues");
+  assert.ok(leagues.leagues.length);
+  const requests = global.fetch.mock.calls.map((call) => decodeURIComponent(call.arguments[0]));
+  for (const key of ["team:cornell-big-red", "history-climb", "d1-origins", "league-scorers"]) {
+    assert.ok(requests.some((url) => url.includes("key=eq." + key)), key);
+  }
+  assert.ok(!requests.some((url) =>
+    /\/(team_current_totals|team_season_leader|team_game_rows|team_origins|d1_climb|d1_origins|league_top_scorer)\?/.test(url)));
+  const legacy = await get(page, "path=/origins");
+  assert.ok(legacy.origins.length > origins.summary.rows.length);
+  assert.ok(JSON.stringify(origins).length < JSON.stringify(legacy).length / 5);
+
   const home = await get(page, "path=/home");
   assert.equal(home.leagues.reduce((n, l) => n + l.players, 0), home.playerCount);
   const league = await get(page, "path=/league&id=ncaa-d1");

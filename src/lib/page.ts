@@ -88,7 +88,8 @@ export type PageSlice =
       route: "/origins"; generated: string; playerCount: number; span: [string, string];
       meta: { generated?: string; season?: string; sources?: string[] } | null;
       teams: { id: string; slug: string; name: string; shortName: string; colors: unknown; logo: string | null }[];
-      origins: { teamId: string; state: string; school: string }[];
+      summary?: import("./origins").OriginSummary;
+      origins?: import("./origins").OriginPerson[];
     }
   | {
       route: "/history"; history: unknown;

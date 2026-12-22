@@ -81,15 +81,6 @@ export function playerByName(name: string): Player | undefined {
 
 export const leagueById = new Map<string, League>();
 
-/** The origins page asks for birthplace, school and programme — not the whole player record. */
-let originsRows: { teamId: string; state: string; school: string }[] | null = null;
-export function setOriginsRows(rows: { teamId: string; state: string; school: string }[]) {
-  originsRows = rows;
-}
-export function originsOfPlayers(): { teamId: string; state: string; school: string }[] | null {
-  return originsRows;
-}
-
 export let PLAYER_COUNT = 0;
 export let TEAM_COUNT = 0;
 export let SEASON_COUNT = 0;
@@ -120,7 +111,7 @@ function sliceSlug(): string | null {
 }
 
 /** Routes the database answers through /data/page (docs/supabase-migration.md, "route coverage"). */
-const PAGE_ROUTES = new Set(["/leagues", "/teams", "/coaches", "/history", "/origins", "/scores"]);
+const PAGE_ROUTES = new Set(["/leagues", "/teams", "/coaches", "/history", "/scores"]);
 /** routes that carry their identity in the path: /league/<id> */
 const PAGE_PREFIXES = new Map([
   ["/league", "id"],
@@ -133,6 +124,7 @@ function pageRouteFor(rawPath: string): { route: string; query: Record<string, s
   if (path === "/") return { route: "/home", query: {} };
   // Keep full-board responses from older deployments out of the paged cache.
   if (path === "/leaders") return { route: path, query: { board: "2" } };
+  if (path === "/origins") return { route: path, query: { summary: "1" } };
   if (PAGE_ROUTES.has(path)) return { route: path, query: {} };
   const segs = path.split("/").filter(Boolean);
   if (segs.length === 2) {
@@ -382,7 +374,6 @@ export function applyPageSlice(slice: PageSlice): boolean {
     data.meta.generated = o.generated || data.meta.generated;
     data.meta.season = o.meta?.season ?? "";
     if (o.meta?.sources?.length) data.meta.sources = o.meta.sources;
-    setOriginsRows(o.origins);
   }
   if (slice.route === "/history") {
     (data as any).history = slice.history;
