@@ -11,6 +11,7 @@
  * whole file.
  */
 import { summarizeOrigins, type OriginSummary } from "../../src/lib/origins";
+import { positionLabel, searchKey, searchTokens } from "../../src/lib/data";
 import { rows, count, CACHE_HEADERS, databaseError } from "../lib/supabase";
 
 export const config = { path: "/data/page" };
@@ -663,30 +664,28 @@ async function originsPage(params: URLSearchParams) {
 async function playersByKey(params: URLSearchParams) {
   const slugs = (params.get("slugs") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const ids = (params.get("ids") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  if (!slugs.length && !ids.length) {
-    const meta = await snapshot<any>("meta");
-    const [playerCount, seasonCount] = await Promise.all([resolvePlayerCount(meta), resolveSeasonCount(meta)]);
-    return {
-      route: "/player-set",
-      generated: "",
-      meta: null,
-      playerCount,
-      seasonCount,
-      span: ["", ""],
-      players: [],
-      teams: [],
-      leagues: [],
-    };
-  }
-
   const filter = [
     slugs.length ? `slug.in.(${slugs.map(encodeURIComponent).join(",")})` : "",
     ids.length ? `id.in.(${ids.map(encodeURIComponent).join(",")})` : "",
   ]
     .filter(Boolean)
     .join(",");
-  const base = await rows<any>(`players?or=(${filter})&select=*`);
-  if (!base.length) return { route: "/player-set", players: [], teams: [], leagues: [] };
+  const base = filter ? await rows<any>(`players?or=(${filter})&select=*`) : [];
+  if (!base.length) {
+    const meta = await snapshot<any>("meta");
+    const [playerCount, seasonCount] = await Promise.all([resolvePlayerCount(meta), resolveSeasonCount(meta)]);
+    return {
+      route: "/player-set",
+      generated: meta?.generated ?? "",
+      meta: { season: meta?.season, sources: meta?.sources },
+      playerCount,
+      seasonCount,
+      span: meta?.span ?? ["", ""],
+      players: [],
+      teams: [],
+      leagues: [],
+    };
+  }
 
   const slugList = base.map((p) => p.slug).map(encodeURIComponent).join(",");
   const seasons = await rows<any>(`seasons?playerSlug=in.(${slugList})&select=*&order=ord`);
@@ -732,20 +731,55 @@ async function playersByKey(params: URLSearchParams) {
   };
 }
 
-/** The typeahead on the comparison page: eight names, no dataset in the browser. */
+const positionCodes = new Map<string, string>([
+  ["mid", "M"], ["midfielder", "M"], ["attackman", "A"], ["defender", "D"], ["goalkeeper", "G"],
+]);
+for (const [code, label] of Object.entries(positionLabel)) {
+  positionCodes.set(code.toLowerCase(), code);
+  positionCodes.set(label.toLowerCase(), code);
+}
+
+/** Match name and team words together, optionally narrowed by a position ("Cornell G"). */
 async function searchPage(params: URLSearchParams) {
-  const q = (params.get("q") ?? "").trim();
-  if (q.length < 2) return { route: "/search", players: [] };
-  const hits = await rows<any>(
-    `player_list?name=ilike.*${encodeURIComponent(q)}*&select=slug,id,name,position,positionName,teamId,leagueId,photo,classYear&order=name&limit=8`,
+  const query = searchKey((params.get("q") ?? "").replace(/\./g, ""))
+    .replace(/\blong stick midfield(er)?\b/g, "lsm")
+    .replace(/\bface off\b/g, "fo");
+  const tokens = query.split(" ").filter(Boolean);
+  // Keep a leading single initial in a name ("A Smith"), but accept a lone "A" or "Duke A".
+  const positionIndex = tokens.findIndex((word, i) =>
+    positionCodes.has(word) && (word.length > 1 || i === tokens.length - 1));
+  const position = positionCodes.get(tokens[positionIndex]);
+  if (position) tokens.splice(positionIndex, 1);
+  if (!position && tokens.join("").length < 2) return { route: "/search", players: [] };
+
+  const teams = await rows<{ id: string; name: string; shortName: string }>("teams?select=id,name,shortName");
+  const teamById = new Map(teams.map((t) => [t.id, t]));
+  const text = tokens.join(" ");
+  const clubs = text ? teams.filter((t) => searchKey(t.shortName) === text || searchKey(t.name) === text) : [];
+  // Prefer the exact club ("Duke" vs "Dukes"). Otherwise use the directory's
+  // punctuation-insensitive index and allow partial names as in the original picker.
+  const filters = clubs.length
+    ? `&teamId=in.(${clubs.map((t) => encodeURIComponent(t.id)).join(",")})`
+    : tokens.map((word) => {
+        const initials = word.length === 2 ? `,name.ilike.${word[0]}.${word[1]}.*` : "";
+        return `&or=(words.like.*%20${word}*,name.ilike.*${word}*${initials})`;
+      }).join("");
+  const hits = await rows<Omit<ListRow, "pts">>(
+    `searchable_players?select=slug,id,name,position,positionName,teamId,leagueId,photo` +
+    filters + (position ? `&position=eq.${position}` : "") +
+    "&order=season.desc.nullslast,gp.desc.nullslast,pts.desc.nullslast,slug&limit=32",
   );
-  return {
-    route: "/search",
-    players: hits.map((p) => ({
-      slug: p.slug, id: p.id, name: p.name, position: p.position, positionName: p.positionName,
-      teamId: p.teamId, leagueId: p.leagueId, photo: p.photo, classYear: p.classYear, seasons: [],
-    })),
-  };
+  // The directory index also covers high schools. Only keep matches users can see here.
+  const matches = hits.flatMap((p) => {
+    const team = teamById.get(p.teamId);
+    const name = searchKey(p.name.replace(/\./g, ""));
+    const teamWords = searchTokens(`${team?.name ?? ""} ${team?.shortName ?? ""}`);
+    if (!tokens.every((word) => name.includes(word) || teamWords.some((w) => w.startsWith(word)))) return [];
+    const rank = name === text ? 2 : tokens.every((word) => name.includes(word)) ? 1 : 0;
+    return [{ rank, player: { ...p, teamShort: team?.shortName ?? "" } }];
+  });
+  const players = matches.sort((a, b) => b.rank - a.rank).slice(0, 8).map((m) => m.player);
+  return { route: "/search", players };
 }
 
 /**

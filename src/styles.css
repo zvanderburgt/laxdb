@@ -1090,6 +1090,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-s
   cursor: pointer;
   font: inherit;
 }
+.cmp-message { padding: 12px 16px; font-size: 14px; }
 .cmp-result:hover { background: var(--hover); }
 .cmp-add { margin-left: auto; font-size: 12px; color: var(--text-2); font-weight: 600; }
 

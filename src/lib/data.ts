@@ -154,14 +154,6 @@ export function sliceUrlForPath(pathname: string): string | null {
   return `${import.meta.env.BASE_URL}data/page?${new URLSearchParams({ path: hit.route, ...hit.query })}`;
 }
 
-/**
- * One route's data from the database. Returns false when the endpoint has no branch for the route,
- * and the caller falls through to the dataset file — a missing slice must never be a broken page.
- */
-/**
- * Routes that take arbitrary players — a comparison, a saved roster, a head-to-head, one game —
- * ask for exactly those records instead of a page slice.
- */
 function readCompareIds(): string[] {
   try {
     const raw = localStorage.getItem("laxdb-compare");
@@ -249,7 +241,16 @@ function playerSetKeys(): { slugs?: string; ids?: string } | null {
   return null;
 }
 
-/** The named-player set: /compare, /my-roster, /vs and /game ask for exactly these records. */
+/** Seed the tray from the same keys as the request, preserving the order of shared links. */
+export function initialCompareIds(): string[] {
+  if (!/^\/compare\/?$/.test(window.location.pathname)) return readCompareIds();
+  const { ids, slugs } = playerSetKeys() ?? {};
+  const requested = slugs
+    ? slugs.split(",").map((slug) => playerBySlug.get(slug.trim())?.id ?? "")
+    : (ids ?? "").split(",").map((id) => id.trim());
+  return [...new Set(requested)].filter((id) => id && (!playerSetActive() || playerById.has(id))).slice(0, 3);
+}
+
 /** Apply a named-player set to page state; false when the body is not one. */
 export function applyPlayerSet(slice: PlayerSetSlice): boolean {
   if (slice.route !== "/player-set") return false;
@@ -258,7 +259,7 @@ export function applyPlayerSet(slice: PlayerSetSlice): boolean {
   for (const p of slice.players) normalizePlayer(p);
   data = {
     meta: {
-      generated: slice.generated,
+      generated: slice.generated ?? "",
       dataset: "Supabase",
       season: slice.meta?.season ?? "",
       sources: slice.meta?.sources ?? [],
@@ -445,6 +446,15 @@ function listSlice(): boolean {
 /** True when this page was filled from the named-player endpoint rather than a page slice. */
 let playerSetMode = false;
 export const playerSetActive = () => playerSetMode;
+
+/** Search hits are summaries. Only commit a comparison once its profiles and seasons arrive. */
+export async function loadComparison(ids: string[]): Promise<void> {
+  const qs = new URLSearchParams({ path: "/player-set", ids: ids.join(",") });
+  const slice: PlayerSetSlice = JSON.parse(await fetchSliceText(`${import.meta.env.BASE_URL}data/page?${qs}`));
+  if (!ids.every((id) => slice.players.some((p) => p.id === id)) || !applyPlayerSet(slice)) {
+    throw new Error("Incomplete comparison");
+  }
+}
 
 /**
  * What this page is asking for, in the order the routes are tried.

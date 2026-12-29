@@ -31,6 +31,7 @@ const RouteCtx = createContext<Route>({ path: "/", query: new URLSearchParams() 
 
 import { sliceMode } from "./slice";
 import { pageSliceActive } from "./page";
+import { initialCompareIds, playerSetActive } from "./data";
 
 const ROUTE_EVENT = "laxdb:navigate";
 
@@ -92,9 +93,9 @@ function restoreScroll(key: string, tries = 25): void {
 /** Push a new URL. `to` is a path with an optional query ("/players?league=ncaa-d1"). */
 export function navigate(to: string, { replace = false }: { replace?: boolean } = {}) {
   const here = window.location.pathname + window.location.search;
-  // a slice-built page holds one route's data only, so any move is a fresh document: the next page
-  // loads the full dataset unless its own URL asks for a slice
-  if (sliceMode() || pageSliceActive()) {
+  // Compare also needs a fresh document when entered from the directory, whose
+  // lightweight rows don't include the profiles and seasons the table needs.
+  if (sliceMode() || pageSliceActive() || playerSetActive() || /^\/compare\/?(?:\?|$)/.test(to)) {
     if (to === here) return;
     window.location.assign(to);
     return;
@@ -203,14 +204,7 @@ const CompareCtx = createContext<{
 }>({ ids: [], toggle: () => {}, clear: () => {}, has: () => false });
 
 export function CompareProvider({ children }: { children: React.ReactNode }) {
-  const [ids, setIds] = useState<string[]>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("laxdb-compare") ?? "[]");
-      return Array.isArray(saved) ? saved.slice(0, 3) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [ids, setIds] = useState(initialCompareIds);
 
   useEffect(() => {
     localStorage.setItem("laxdb-compare", JSON.stringify(ids));

@@ -1,21 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useCompare, useRoute } from "../lib/app";
-import { playerSetActive } from "../lib/data";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, useCompare } from "../lib/app";
 import type { Player } from "../lib/types";
 import {
   ageOf,
   careerTotals,
   currentSeason,
-  data,
   fmtHeight,
   leagueById,
   playerById,
   teamById,
-  teamOf,
-  searchPlayers,
+  loadComparison,
   notablePlayers,
 } from "../lib/data";
-import { Avatar, Card, Empty, PositionBadge, PlayerAvatar } from "../components/ui";
+import { Card, Empty, PositionBadge, PlayerAvatar } from "../components/ui";
 
 const ROWS: { key: string; label: string; get: (p: any) => string | number; raw?: (p: any) => number; max?: number }[] = [
   { key: "gp", label: "Games played", get: (p) => careerTotals(p).gp, raw: (p) => careerTotals(p).gp },
@@ -36,60 +33,76 @@ const BIOS: { label: string; get: (p: any) => React.ReactNode }[] = [
   { label: "Position", get: (p) => <PositionBadge pos={p.position} /> },
   { label: "Class", get: (p) => (p.classYear ? `Class of ${p.classYear}` : "—") },
   { label: "Height / weight", get: (p) => `${fmtHeight(p.heightIn)}${p.weightLb ? ` · ${p.weightLb} lb` : ""}` },
-  { label: "Hand", get: (p) => (p.hand === "R" ? "Right" : "Left") },
+  { label: "Hand", get: (p) => (p.hand === "R" ? "Right" : p.hand === "L" ? "Left" : "—") },
   { label: "Age", get: (p) => `${ageOf(p.dob) ?? "—"}` },
   { label: "Hometown", get: (p) => (p.birthplace.city ? `${p.birthplace.city}, ${p.birthplace.state}` : "—") },
   { label: "High school", get: (p) => p.highSchool || "—" },
 ];
 
+type SearchHit = Pick<Player, "id" | "name" | "teamId" | "position" | "photo"> & { teamShort: string };
+
 export default function ComparePage() {
   const { ids, toggle, clear, has } = useCompare();
-  const route = useRoute();
   const [q, setQ] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const [search, setSearch] = useState<{ query: string; players: SearchHit[] | null }>();
+  const [adding, setAdding] = useState<string>();
+  const [addError, setAddError] = useState("");
+  const needle = q.trim();
+  const picks = ids.map((id) => playerById.get(id)).filter((p): p is Player => !!p);
+  const suggestions = picks.length ? [] : notablePlayers(4);
 
-  // Deep links carry ?ids=p-0001,p-0002 — seed the comparison from them once.
+  // Keep shared links in step with edits, including removing the last player.
   useEffect(() => {
-    const qs = route.query.get("ids");
-    if (!qs) return;
-    for (const id of qs.split(",").filter(Boolean)) {
-      if (playerById.has(id) && !has(id)) toggle(id);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("p");
+    if (ids.length) url.searchParams.set("ids", ids.join(","));
+    else url.searchParams.delete("ids");
+    window.history.replaceState(window.history.state, "", url);
+  }, [ids]);
 
-  const picks = ids.map((id) => playerById.get(id)).filter((p): p is NonNullable<typeof p> => !!p);
-  // in database mode the index is not in the browser, so the typeahead asks the search endpoint
-  const [remote, setRemote] = useState<Player[]>([]);
   useEffect(() => {
-    if (!playerSetActive()) return;
-    const needle = q.trim();
-    if (needle.length < 2) {
-      setRemote([]);
-      return;
-    }
+    if (!needle) return;
     const ctl = new AbortController();
-    const timer = setTimeout(() => {
-      fetch(`${import.meta.env.BASE_URL}data/page?path=/search&q=${encodeURIComponent(needle)}`, {
-        signal: ctl.signal,
-      })
-        .then((r) => (r.ok ? r.json() : { players: [] }))
-        .then((d) => setRemote((d.players ?? []) as Player[]))
-        .catch(() => null);
+    const timer = setTimeout(async () => {
+      try {
+        const qs = new URLSearchParams({ path: "/search", q: needle });
+        const res = await fetch(`${import.meta.env.BASE_URL}data/page?${qs}`, { signal: ctl.signal });
+        if (!res.ok) throw new Error("Search failed");
+        const { players } = await res.json();
+        if (!ctl.signal.aborted) setSearch({ query: needle, players });
+      } catch {
+        if (!ctl.signal.aborted) setSearch({ query: needle, players: null });
+      }
     }, 180);
     return () => {
       clearTimeout(timer);
       ctl.abort();
     };
-  }, [q]);
-  const results = useMemo(
-    () => (q ? (playerSetActive() ? remote : searchPlayers(q, 6)) : []),
-    [q, remote],
-  );
+  }, [needle]);
 
-  const add = (id: string) => {
-    if (!has(id)) toggle(id);
+  const matches = search?.query === needle ? search.players : undefined;
+  const results = matches?.filter((p) => !has(p.id)) ?? [];
+
+  const resetSearch = () => {
     setQ("");
+    setSearch(undefined);
+    setAddError("");
+  };
+
+  const add = async (player: Pick<Player, "id" | "name">) => {
+    if (adding || has(player.id) || picks.length >= 3) return;
+    setAddError("");
+    setAdding(player.name);
+    try {
+      if (!playerById.has(player.id)) await loadComparison([...ids, player.id]);
+      toggle(player.id);
+      resetSearch();
+    } catch {
+      setAddError(`Couldn't load ${player.name}. Try adding them again.`);
+    } finally {
+      setAdding(undefined);
+    }
   };
 
   return (
@@ -102,11 +115,15 @@ export default function ComparePage() {
         </div>
         <div className="page-actions">
           {picks.length < 3 ? (
-            <button className="btn btn-secondary btn-sm" onClick={() => inputRef.current?.focus()}>
+            <button className="btn btn-secondary btn-sm" disabled={!!adding} onClick={() => inputRef.current?.focus()}>
               Add player
             </button>
           ) : null}
-          {picks.length ? <button className="btn btn-ghost btn-sm" onClick={clear}>Clear all</button> : null}
+          {picks.length ? (
+            <button className="btn btn-ghost btn-sm" disabled={!!adding} onClick={() => { resetSearch(); clear(); }}>
+              Clear all
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -119,19 +136,33 @@ export default function ComparePage() {
           <input
             ref={inputRef}
             value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={picks.length >= 3 ? "Remove someone to add another" : "Add a player by name…"}
+            onChange={(e) => { setQ(e.target.value); setAddError(""); }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") resetSearch();
+              if (e.key === "Enter" && results.length && !e.nativeEvent.isComposing) void add(results[0]);
+            }}
+            placeholder={picks.length >= 3 ? "Remove someone to add another" : "Search by player name, team or position…"}
             aria-label="Add player"
-            disabled={picks.length >= 3}
+            disabled={picks.length >= 3 || !!adding}
           />
         </div>
-        {results.length > 0 ? (
+        {needle || adding || addError ? (
           <div className="cmp-results">
+            {addError ? <div className="cmp-message" role="alert">{addError}</div> : null}
+            {adding || !results.length ? (
+              <div className="cmp-message" role="status">
+                {adding ? `Adding ${adding}…`
+                  : matches === undefined ? "Searching…"
+                  : matches === null ? "Search failed. Try again."
+                  : matches.length ? "Already in your comparison."
+                  : "No matching players."}
+              </div>
+            ) : null}
             {results.map((p) => (
-              <button key={p.id} className="cmp-result" onClick={() => add(p.id)}>
+              <button key={p.id} className="cmp-result" disabled={!!adding} onClick={() => add(p)}>
                 <PlayerAvatar player={p} size={30} />
                 <span className="cell-name">{p.name}</span>
-                <span className="muted small">{teamById.get(p.teamId)?.shortName} · {p.position}</span>
+                <span className="muted small">{p.teamShort && `${p.teamShort} · `}{p.position}</span>
                 <span className="cmp-add">Add</span>
               </button>
             ))}
@@ -141,10 +172,13 @@ export default function ComparePage() {
 
       {picks.length === 0 ? (
         <Card>
-          <Empty title="Nothing to compare yet" body="Add players above, or start from one of these." />
+          <Empty
+            title="Nothing to compare yet"
+            body={suggestions.length ? "Add players above, or start from one of these." : "Search by name, team or position to add a player."}
+          />
           <div className="cards-row compact">
-            {notablePlayers(4).map((p) => (
-              <button key={p.id} className="mini-card as-button" onClick={() => add(p.id)}>
+            {suggestions.map((p) => (
+              <button key={p.id} className="mini-card as-button" disabled={!!adding} onClick={() => add(p)}>
                 <PlayerAvatar player={p} size={42} />
                 <div>
                   <div className="cell-name">{p.name}</div>
@@ -169,7 +203,7 @@ export default function ComparePage() {
                         <Link to={`/player/${p.slug}`} className="cmp-name">{p.name}</Link>
                         <span className="muted small">{teamById.get(p.teamId)?.shortName}</span>
                         <PositionBadge pos={p.position} />
-                        <button className="cmp-remove" onClick={() => toggle(p.id)} aria-label={`Remove ${p.name}`}>×</button>
+                        <button className="cmp-remove" disabled={!!adding} onClick={() => toggle(p.id)} aria-label={`Remove ${p.name}`}>×</button>
                       </div>
                     </th>
                   ))}

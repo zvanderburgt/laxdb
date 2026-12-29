@@ -100,6 +100,28 @@ test("PostgREST returns bounded pages with full-pool counts and qualifiers", { s
   assert.ok(school.total > 150);
   assert.equal(school.rows.length, 150);
   assert.ok(school.rows.every((r) => /prep/i.test(r.highSchool)));
+
+  const compareSearch = async (q) => {
+    const { players } = await get(page, "path=/search&q=" + encodeURIComponent(q));
+    assert.ok(players.length > 0 && players.length <= 8, q);
+    return players;
+  };
+  const names = await compareSearch("C.J. Kirst");
+  const cj = names.find((p) => p.slug === "cj-kirst");
+  assert.ok(cj?.teamShort);
+  assert.ok((await compareSearch("Brennan Oneill")).some((p) => p.name === "Brennan O'Neill"));
+  assert.ok((await compareSearch("Syracuse")).every((p) => p.teamShort === "Syracuse"));
+  assert.ok((await compareSearch("G")).every((p) => p.position === "G"));
+  assert.ok((await compareSearch("long stick midfield")).every((p) => p.position === "LSM"));
+  const duke = await compareSearch("Duke goalie");
+  assert.ok(duke.every((p) => p.teamShort === "Duke" && p.position === "G"));
+  const comparison = await get(page, `path=/player-set&ids=${cj.id},${duke[0].id}`);
+  assert.equal(comparison.players.length, 2);
+  for (const player of comparison.players) {
+    assert.ok(player.seasons.length);
+    assert.ok(comparison.teams.some((team) => team.id === player.teamId));
+    assert.ok(comparison.leagues.some((league) => league.id === player.leagueId));
+  }
 });
 
 test("a cold team request starts both snapshot reads together and never caches errors", async (t) => {
