@@ -6,7 +6,7 @@ Checked 2 January 2027 against the LAXDB checkout at `64929a4`. The [team map](.
 
 ## Automatic refresh
 
-[Refresh Supabase](../.github/workflows/refresh-supabase.yml) collects at 06:17 UTC nightly from April through September and on Sundays the rest of the year. Sunday and manual runs include roster hands. The full [rebuild](../scripts/rebuild-all.sh) uses the same collector and importer. The old whole-season import is limited to the 2025 archive, and the full rebuild skips saved-page imports and unfiltered GameSheet season enrichment.
+[Refresh Supabase](../.github/workflows/refresh-supabase.yml) collects at 06:17 UTC nightly from April through September and on Sundays the rest of the year. Sunday and manual runs include roster hands. The full [rebuild](../scripts/rebuild-all.sh) uses the same collector and importer. The old whole-season import is limited to the 2025 archive, and the full rebuild skips saved-page imports and unfiltered GameSheet season enrichment for the active year. Historical enrichment remains enabled.
 
 The [targeted refresh](../scripts/refresh-box.sh) copies the seven published snapshots to a private staging directory. It checks active team and phase coverage, rejects a drop in team games since the previous publication, validates identities and game logs, and runs the Supabase loader in preview mode. A failed run leaves the published version intact. The scheduled job commits only a changed player snapshot. The same workflow then loads the latest main snapshot in one transaction. A failed database load can be retried with a plain manual dispatch, with both inputs unchecked.
 
@@ -17,7 +17,7 @@ bash scripts/refresh-box.sh
 bash scripts/refresh-box.sh --rosters --apply
 ```
 
-The [importer](../scripts/import-box-stats.py) keeps both phases on hold for teams with goal discrepancies, ambiguous club/name pairs and unconfirmed RMLL player records. A player needs identity evidence to join an existing profile. When a name is entirely new a provider ID and a verified appearance can create a profile. An existing regular line blocks a playoff-only replacement if it might already contain those games. No missing player is automatically deleted. Logs contain counts and held team IDs. A hold preserves prior values until review.
+The [importer](../scripts/import-box-stats.py) keeps both phases on hold for teams with goal discrepancies, ambiguous club/name pairs and unconfirmed RMLL player records. A player needs identity evidence to join an existing profile. When a name is entirely new a provider ID and a verified appearance can create a profile. An existing regular line blocks a playoff-only replacement if it might already contain those games. No missing player is automatically deleted. Logs contain counts and held team IDs. Each local import writes `held.csv` next to the raw files with the reason, club, competition, phase, role and provider player ID for each skipped line. A hold preserves prior values until review.
 
 ## Inspecting sources
 

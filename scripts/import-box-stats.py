@@ -134,7 +134,7 @@ def enrich(player, row):
             player.update(position=pos, positionName=positions.POS_LABEL[pos])
 
 
-def merge(data, teams, rows, official, held):
+def merge(data, teams, rows, official, held, review=None):
     by_name = defaultdict(list)
     owners = {}
     for player in data["players"]:
@@ -160,18 +160,24 @@ def merge(data, teams, rows, official, held):
                    and (names[widget_key(r)] != 1 or len(widgets[widget_key(r)]) != 1)}
     groups = defaultdict(list)
     counts = Counter()
+
+    def defer(row, reason):
+        counts[reason] += 1
+        if review is not None:
+            review.append([reason, *key(row), row["role"], row["playerId"]])
+
     for r in rows:
         if r["teamId"] in held:
-            counts["team_held"] += 1
+            defer(r, "team_held")
             continue
         if (r["teamId"], identity.name_key(name(r))) in ambiguous:
-            counts["ambiguous_club_name"] += 1
+            defer(r, "ambiguous_club_name")
             continue
         widget = None
         if r["leagueId"] == RMLL:
             k = widget_key(r)
             if (r["teamId"], r["playerId"]) in unconfirmed:
-                counts["rmll_unconfirmed"] += 1
+                defer(r, "rmll_unconfirmed")
                 continue
             widget = widgets[k][0]
         groups[r["playerId"]].append((r, season_line(r, widget)))
@@ -186,13 +192,15 @@ def merge(data, teams, rows, official, held):
         tids = {r["teamId"] for r, _ in observations}
         dob = (row.get("birthdate") or "")[:10]
         if not display or any(name(r) != display for r, _ in observations):
-            counts["name_held"] += len(observations)
+            for r, _ in observations:
+                defer(r, "name_held")
             continue
         player = identity.match_import([owners[source]] if source in owners else candidates, display,
                                        tids, dob=dob, source=source, year=YEAR)
         if not player:
             if candidates or source in owners:
-                counts["identity_held"] += len(observations)
+                for r, _ in observations:
+                    defer(r, "identity_held")
                 continue
             player = new_player(row, display, slugs)
             by_name[identity.name_key(display)].append(player)
@@ -204,7 +212,7 @@ def merge(data, teams, rows, official, held):
             if tid not in regular and any(identity.season_key(s) == (YEAR, tid, r["leagueId"], "regular")
                                           for s in player["seasons"]):
                 # Legacy data sometimes filed a playoff-only appearance as regular.
-                counts["phase_held"] += 1
+                defer(r, "phase_held")
                 continue
             if tid not in local:
                 t = mapped[tid]
@@ -270,7 +278,14 @@ def main():
     prior = json.loads(args.baseline.read_text())["meta"] if args.baseline else data["meta"]
     previous = prior.get("boxTeamGames") if prior["season"] == YEAR else None
     held, data["meta"]["boxTeamGames"] = check_collection(teams, coverage, rows, official, previous)
-    counts = merge(data, teams, rows, official, held)
+    review = []
+    counts = merge(data, teams, rows, official, held, review)
+    with (args.source / "held.csv").open("w") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(["reason", "leagueId", "teamId", "type", "role", "playerId"])
+        writer.writerows(review)
+    if counts["accepted"] + len(review) != len(rows):
+        raise ValueError("Unaccounted GameSheet observations")
     print("Held for goal reconciliation:", ", ".join(sorted(held)))
     print("Box refresh:", dict(counts))
     if not counts["accepted"]:

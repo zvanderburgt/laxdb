@@ -147,6 +147,11 @@ class BoxImport(unittest.TestCase):
         self.merge([row], [widget])
         self.assertEqual(self.data["players"][0]["seasons"][0]["pts"], 2)
 
+    def test_held_report_tracks_each_observation_without_raw_bios(self):
+        report = []
+        self.imp.merge(self.data, [self.club], [self.row], [], {"t-club"}, report)
+        self.assertEqual(report, [["team_held", "league", "t-club", "regular", "players", "7"]])
+
     def test_untracked_goalie_shots_do_not_generate_negative_saves(self):
         row = dict(self.row, role="goalies", stats=dict(self.row["stats"], sa=0, ga=12, gs=2,
                    ice_time=120, wins=1, losses=1, gaa=6, svpct=0))

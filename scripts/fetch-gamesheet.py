@@ -23,6 +23,7 @@ import os
 import re
 import sys
 
+from ingest import SEASON
 from gamesheet import match_row, GameSheet, full_name, name_key, norm, parse_height, parse_weight
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -438,8 +439,10 @@ def main():
             if not rows:
                 continue
             received += len(rows)
+            # Active-year totals require phase filters, including when called standalone.
+            year = season_year(season)
             updates, logos, new_rows = enrich_rows(
-                rows, data, stats, season_year(season), args.with_seasons
+                rows, data, stats, year, args.with_seasons and year != SEASON
             )
             if args.no_photos:
                 for fields in updates.values():
@@ -450,7 +453,7 @@ def main():
             print(f"  {entry['title'][:48]:<48} +{stats['players'] - before} players")
 
     if not received:
-        print("GameSheet unavailable, using saved exports")
+        print("GameSheet enrichment unavailable")
         return 0
     with open(DATA, "w") as f:
         json.dump(data, f, separators=(",", ":"))
