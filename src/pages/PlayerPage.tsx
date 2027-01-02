@@ -1379,7 +1379,7 @@ function GameLog({ player }: { player: Player }) {
       </div>
       {partial ? (
         <p className="muted small">
-          Only games with recorded activity appear here. Season totals include all reported appearances.
+          This log includes recorded activity and verified appearances. Season totals may include additional games.
         </p>
       ) : (
         <div className="game-form">
@@ -1506,7 +1506,7 @@ function GameLog({ player }: { player: Player }) {
         </table>
       </div>
       <div className="table-note">
-        Parsed from each game&apos;s official box score. The highlighted row is the best game in this span.
+        {partial ? "Sources include MCLA box scores and player participation records." : "Parsed from each game’s official box score."} The highlighted row is the best game in this span.
       </div>
     </Card>
   );

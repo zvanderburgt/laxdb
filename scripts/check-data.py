@@ -123,7 +123,8 @@ for p in players:
                 note(f"negative {k}", f'{p["slug"]} {s["season"]}')
         if s["leagueId"] == "mcla" and p["id"] in games and len({v["leagueId"] for v in p["seasons"]}) == 1:
             lines = [g for g in games[p["id"]] if g["date"].startswith(str(s["season"]))]
-            if mcla.conflicts(lines, s):
+            # Legacy activity-only snapshots predate ground-ball and faceoff verification.
+            if mcla.conflicts(lines, s, extended=any("mclaGame" in row for row in lines)):
                 note("MCLA logs exceed season", p["slug"])
         if s["leagueId"] == "mcla" and s.get("gs") is not None:
             note("unsourced MCLA starts", p["slug"])
@@ -139,6 +140,7 @@ for name in empty_teams:
 
 # games: points consistency
 for pid, rows in games.items():
+    require_unique("duplicate MCLA game", (row["mclaGame"] for row in rows if "mclaGame" in row))
     for g in rows:
         if (g.get("g") or 0) + (g.get("a") or 0) < 0:
             note("negative game line", pid)

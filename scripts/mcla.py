@@ -42,7 +42,7 @@ def roster(page, year):
     return cards
 
 
-def schedule(page, year):
+def fixtures(page, year):
     if f"<title>{year} Schedule |" not in page:
         raise ValueError("wrong schedule season")
     for tile in page.split('<div class="game-opponent-tile ')[1:]:
@@ -50,12 +50,20 @@ def schedule(page, year):
             continue
         link = re.search(r'href="(/games/[\w-]+)"', tile)
         outcome = re.search(r"""class=['"]outcome['"]>([WL])<""", tile)
-        opponent = re.search(rf'href="/teams/[\w-]+/{year}">([^<]+)</a>', tile)
+        # Some opponent links append encoded text to the year. Only use the label.
+        opponent = re.search(rf'href="/teams/([\w-]+)/{year}(?:[&+%][^"]*)?">([^<]+)</a>', tile)
         if link and outcome and opponent:
-            yield link[1], text(opponent[1]), outcome[1]
+            score = re.search(r"""class=['"]score['"]>(\d+)\s*-\s*(\d+)<""", tile)
+            points = tuple(map(int, score.groups())) if score else None
+            yield link[1], opponent[1], text(opponent[2]), outcome[1], points
 
 
-def game(page, year):
+def schedule(page, year):
+    for link, _, opponent, outcome, _ in fixtures(page, year):
+        yield link, opponent, outcome
+
+
+def game(page, year, inactive=None):
     stamp = re.search(rf"<title>(\w+ \w+ \d+ {year}) \|", page)
     if not stamp:
         raise ValueError("wrong game season")
@@ -74,9 +82,13 @@ def game(page, year):
                 continue
             values = {k: int(v) for k, v in zip(heads, cells) if v.isdigit()}
             # The box also lists inactive players. No appearance flag on these tables.
-            if not any(values.get(k) for k in ("G", "A", "SH", "GB", "CTO", "S", "GA", "FO-W", "FO-L")):
+            if not {"G", "A"} <= values.keys():
                 continue
-            row = lines.setdefault(match[1], dict(date=day, sv=None, ga=None, foW=None, foA=None))
+            active = any(values.get(k) for k in ("G", "A", "SH", "GB", "CTO", "S", "GA", "FO-W", "FO-L", "Pn"))
+            if not active and inactive is None:
+                continue
+            target = lines if active else inactive
+            row = target.setdefault(match[1], dict(date=day, sv=None, ga=None, foW=None, foA=None))
             for field, col in (("g","G"), ("a","A"), ("gb","GB"), ("ct","CTO"),
                                ("sv","S"), ("ga","GA"), ("foW","FO-W")):
                 if col in values:
@@ -86,8 +98,11 @@ def game(page, year):
     return lines
 
 
-def conflicts(lines, season):
-    totals = {k: sum(row.get(k) or 0 for row in lines) for k in ("g", "a", "ga", "sv")}
+def conflicts(lines, season, *, extended=False):
+    fields = ["g", "a", "ga", "sv"]
+    if extended:
+        fields.extend(["gb", "ct", "foW", "foA"])
+    totals = {k: sum(row.get(k) or 0 for row in lines) for k in fields}
     totals["gp"] = len(lines)
     return [k for k, n in totals.items() if season.get(k) is not None and n > season[k]]
 
@@ -158,7 +173,7 @@ def enrich(players, teams, read, parse_stats, year=SEASON, include_games=True, p
         for links, opponent, outcome in sides:
             for ref in rows.keys() & links.keys():
                 player, season = links[ref]
-                entry = dict(rows[ref], opponent=opponent, result=outcome)
+                entry = dict(rows[ref], opponent=opponent, result=outcome, mclaGame=link)
                 pending[player["id"], season["teamId"]][link] = entry
     for options in candidates.values():
         if len(options) != 1:
@@ -168,7 +183,7 @@ def enrich(players, teams, read, parse_stats, year=SEASON, include_games=True, p
         if not rows:
             continue
         lines = sorted(rows.values(), key=lambda g: g["date"])
-        bad = conflicts(lines, season)
+        bad = conflicts(lines, season, extended=True)
         if bad:
             report("mcla-log", "conflict", year=year, team=season["teamId"], player=player["id"],
                    fields=bad, skipped=len(lines))

@@ -22,6 +22,7 @@ import player_identity as identity
 import school_stats
 import ingest
 import mcla
+import mcla_backfill
 from ingest import SEASON, report
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -2246,6 +2247,7 @@ def main():
             t["cityName"], t["region"] = city.strip(), region.strip()
 
     enriched = mcla.enrich(players, teams, get, parse_mcla_stats, photos=PHOTOS)
+    mcla_backfill.retain_published(players)
     print(f"MCLA enrichment: {dict(enriched)}")
     print("Game logs…")
     build_boxscores(teams, players)
