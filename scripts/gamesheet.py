@@ -124,6 +124,7 @@ class GameSheet:
         self.delay = delay
         self.refresh = refresh
         os.makedirs(cache_dir, exist_ok=True)
+        self.blocked = False
         self._last = 0.0
         self._sess = None
 
@@ -139,6 +140,8 @@ class GameSheet:
         `urllib` gets a 403 `Just a moment...` here even with a browser UA, so the
         GameSheet pass silently filled nothing whenever Cloudflare tightened.
         """
+        if self.blocked:
+            return None
         url = BASE + path
         for attempt in range(retries):
             since = time.time() - self._last
@@ -150,7 +153,10 @@ class GameSheet:
             except Exception:  # noqa: BLE001 - transport hiccup, retry
                 time.sleep(1 + attempt)
                 continue
-            if res.status_code in (429, 502, 503, 504):
+            if res.status_code in (403, 429):
+                self.blocked = True
+                return None
+            if res.status_code in (502, 503, 504):
                 time.sleep(2 * (attempt + 1))
                 continue
             if res.status_code >= 400:
@@ -169,6 +175,8 @@ class GameSheet:
         WT and BIRTHPLACE. Player pages answer 403 to a cold request, so pass the
         roster page that links them as `referer` (a warm session is enough).
         """
+        if self.blocked:
+            return None
         url = BASE + path
         headers = {
             **HEADERS,
@@ -183,7 +191,10 @@ class GameSheet:
             except Exception:  # noqa: BLE001
                 time.sleep(1 + attempt)
                 continue
-            if res.status_code in (429, 502, 503, 504):
+            if res.status_code in (403, 429):
+                self.blocked = True
+                return None
+            if res.status_code in (502, 503, 504):
                 time.sleep(2 * (attempt + 1))
                 continue
             if res.status_code >= 400:
@@ -242,11 +253,35 @@ class GameSheet:
     def players(self, season_id: int, limit: int = 5000) -> list[dict]:
         """Every player in a season. `limit` is required — default is 20."""
 
-        def load():
+        from ingest import report, write_json
+        from pathlib import Path
+        if limit < 1:
+            raise ValueError("Expected a positive player limit")
+        sample = limit != 5000
+        name = f"sample-{season_id}-{limit}" if sample else f"players-{season_id}"
+        path = Path(self.cache_dir) / (name + ".json")
+        old = json.loads(path.read_text()) if path.exists() else []
+        if not sample and len(old) >= limit:
+            old = []
+        rows, outcome, raw = old, "cached", 0
+        if self.refresh or not old:
             payload = self._get(f"/api/players/standings/{season_id}?limit={limit}")
-            return (payload or {}).get("data") or []
-
-        return self._cached(f"players-{season_id}", load) or []
+            incoming = (payload or {}).get("data")
+            outcome = "blocked" if self.blocked else "failed"
+            if isinstance(incoming, list):
+                raw = len(incoming)
+                total = payload.get("total") or (payload.get("meta") or {}).get("total")
+                truncated = raw >= limit or (str(total).isdigit() and int(total) > raw)
+                if not raw:
+                    outcome = "empty"
+                elif not sample and (truncated or raw < len(old) * .9):
+                    outcome = "partial"
+                else:
+                    rows, outcome = incoming, "live"
+                    write_json(path, rows)
+        report("gamesheet", outcome, seasonId=season_id, limit=limit, sample=sample,
+               retained=bool(old and rows is old), raw=raw, accepted=len(rows))
+        return rows
 
     # ------------------------------------------------------------------ assets
     def download(self, url: str, dest: str) -> bool:

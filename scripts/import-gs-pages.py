@@ -16,7 +16,8 @@ HTML again.
 from __future__ import annotations
 
 import argparse
-from player_identity import match_import
+from player_identity import match_import, remember, source_identities
+from ingest import SEASON, report, write_json
 import glob
 import html as htmllib
 import json
@@ -105,7 +106,11 @@ def parse_page(path: str) -> tuple[str, int, list[dict]]:
             i = index.get(name)
             return cells[i] if i is not None and i < len(cells) else ""
 
+        player = re.search(r'/seasons/(\d+)/players/(\d+)\b', tr)
+        if not player:
+            raise ValueError(f"Missing player reference in {path}")
         rows.append({
+            "seasonId": player[1], "playerId": player[2],
             "name": cell("PLAYER"),
             "jersey": cell("#"),
             "pos": cell("POS"),
@@ -116,10 +121,12 @@ def parse_page(path: str) -> tuple[str, int, list[dict]]:
 
 
 def build_rows(reparse: bool) -> dict:
-    out = os.path.join(ROOT, "data", "gs-rosters-2026.json")
+    out = os.path.join(ROOT, "data", f"gs-rosters-{SEASON}.json")
     if os.path.exists(out) and not reparse:
         with open(out) as f:
-            return json.load(f)
+            saved = json.load(f)
+        if saved and all(block.get("partial") for block in saved.values()):
+            return saved
     payload: dict[str, dict] = {}
     for path in sorted(glob.glob(os.path.join(PAGES, "*.html"))):
         league, year, rows = parse_page(path)
@@ -127,10 +134,16 @@ def build_rows(reparse: bool) -> dict:
             print(f"  ! {os.path.basename(path)}: no table parsed")
             continue
         key = f"{league}-{year}"
-        payload[key] = {"league": league, "season": str(year), "rows": rows}
+        if year != SEASON:
+            continue
+        if key in payload or len({r["seasonId"] for r in rows}) != 1:
+            raise ValueError(f"Conflicting exports for {key}")
+        payload[key] = {"league": league, "season": str(year), "partial": True,
+                        "file": os.path.basename(path), "seasonId": rows[0]["seasonId"], "rows": rows}
         print(f"  {os.path.basename(path):<22} {league:<10} {year}  {len(rows):>3} rows")
-    with open(out, "w") as f:
-        json.dump(payload, f, separators=(",", ":"))
+    if {b["league"] for b in payload.values()} != set(LEAGUES.values()):
+        raise ValueError("Incomplete saved GameSheet exports")
+    write_json(out, payload)
     return payload
 
 
@@ -144,7 +157,7 @@ def main():
     with open(DATA) as f:
         data = json.load(f)
 
-    teams = {t["id"]: t for t in data["teams"]}
+    owners = {i: p for p in data["players"] for i in source_identities(p)}
     by_team_name: dict[tuple[str, str], str] = {}
     by_team_squash: dict[tuple[str, str], str] = {}
     for t in data["teams"]:
@@ -165,25 +178,26 @@ def main():
     for p in data["players"]:
         by_player.setdefault(name_key(p["name"]), []).append(p)
     used_slugs = {p["slug"] for p in data["players"]}
-    max_id = max(int(re.sub(r"\D", "", p["id"]) or 0) for p in data["players"][:1]) if False else 0
 
     added_players = added_seasons = updated_rows = 0
     created_teams = skipped_team = 0
     for block in payload.values():
         league, season = block["league"], block["season"]
+        accepted = 0
         for row in block["rows"]:
             club = norm(row["team"])
-            if re.fullmatch(r"\d+\s*teams?", club or ""):
+            if not club or re.fullmatch(r"\d+\s*teams?", club or ""):
                 continue                      # a placeholder for multi-club players
             team_id = by_team_name.get((league, club)) or by_team_squash.get(
                 (league, club.replace(" ", ""))
             )
             if not team_id:
-                team_id = next(
-                    (tid for (lid, tname), tid in by_team_name.items()
-                     if lid == league and (tname in club or club in tname)),
-                    None,
-                )
+                matches = {tid for (lid, tname), tid in by_team_name.items()
+                           if lid == league and tname and (tname in club or club in tname)}
+                if len(matches) > 1:
+                    skipped_team += 1
+                    continue
+                team_id = next(iter(matches), None)
             if not team_id:
                 across = box_by_name.get(club, [])
                 if len(across) == 1:
@@ -220,18 +234,22 @@ def main():
 
             season_row = {
                 "season": season, "teamId": team_id, "leagueId": league, "type": "regular",
-                "gp": stats.get("gp", 0), "gs": 0, "g": stats.get("g", 0), "a": stats.get("a", 0),
-                "pts": stats.get("pts", 0), "sh": stats.get("sh") if args.reparse else None, "gb": None, "to": None,
+                "gp": stats.get("gp", 0), "gs": None, "g": stats.get("g", 0), "a": stats.get("a", 0),
+                "pts": stats.get("pts", 0), "sh": stats.get("sh"), "gb": None, "to": None,
                 "ct": None, "foW": None, "foA": None, "pen": stats.get("pen", 0), "min": 0,
                 "ga": 0, "sv": 0, "w": 0, "l": 0,
             }
 
             candidates = by_player.get(name_key(row["name"]), [])
-            match = match_import(candidates, clean_name(row["name"]), {team_id}, year=season)
-            if candidates and not match:
+            source = "gamesheet:" + row["playerId"]
+            match = match_import(candidates, clean_name(row["name"]), {team_id}, year=season, source=source)
+            if (candidates and not match) or (source in owners and owners[source] is not match):
                 skipped_team += 1
                 continue
+            accepted += 1
             if match:
+                remember(match, source)
+                owners[source] = match
                 exists = next(
                     (s for s in match["seasons"] if s["season"] == season and s["teamId"] == team_id
                      and s["leagueId"] == league and s["type"] == "regular"),
@@ -279,9 +297,13 @@ def main():
             for key in ("gp", "g", "a", "pts", "pen"):
                 line[key] = season_row[key]
             player["careerLine"] = line
+            remember(player, source)
+            owners[source] = player
             data["players"].append(player)
             by_player.setdefault(name_key(display), []).append(player)
             added_players += 1
+        report("gamesheet", "saved-partial", league=league, year=season, seasonId=block["seasonId"],
+               raw=len(block["rows"]), accepted=accepted, skipped=len(block["rows"])-accepted)
 
     data["teams"].sort(key=lambda t: (t["leagueId"], t["name"]))
     print(f"\nnew players {added_players} · new season rows {added_seasons} · "
@@ -290,8 +312,7 @@ def main():
     if not args.apply:
         print("dry run — pass --apply to write")
         return 0
-    with open(DATA, "w") as f:
-        json.dump(data, f, separators=(",", ":"))
+    write_json(DATA, data)
     print(f"wrote {DATA} — {len(data['players'])} players")
     return 0
 

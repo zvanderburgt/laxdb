@@ -132,6 +132,12 @@ def discover(gs: GameSheet) -> dict:
                 "start": season.get("start"),
             }
     os.makedirs(os.path.dirname(LEAGUE_MAP), exist_ok=True)
+    if os.path.exists(LEAGUE_MAP):
+        with open(LEAGUE_MAP) as f:
+            prior = json.load(f)
+        for key, previous in prior.items():
+            league = leagues.setdefault(key, previous)
+            league["seasons"] = {**previous["seasons"], **league["seasons"]}
     if not leagues:
         return {}
     with open(LEAGUE_MAP, "w") as f:
@@ -213,11 +219,8 @@ def enrich_rows(rows: list[dict], data: dict, stats: dict, year: int | None = No
         if (row.get("birthdate") or "") and not picked.get("dob"):
             fields["dob"] = row["birthdate"][:10]
         hometown = (row.get("hometown") or "").strip()
-        if hometown and not (picked.get("birthplace") or {}).get("city"):
-            bp = dict(picked.get("birthplace") or {"city": "", "state": "", "country": ""})
-            bp["city"] = hometown
-            bp["country"] = bp.get("country") or "CAN"
-            fields["birthplace"] = bp
+        if hometown and not picked.get("hometown"):
+            fields["hometown"] = hometown
         height = parse_height(row.get("height"))
         if height and not picked.get("heightIn"):
             fields["heightIn"] = height
@@ -319,7 +322,7 @@ def absorb_season_rows(data: dict, rows: list[tuple[str, dict]], stats: dict):
             "g": sum(int(s.get("g") or 0) for s in player["seasons"]),
             "a": sum(int(s.get("a") or 0) for s in player["seasons"]),
             "pts": sum(int(s.get("pts") or 0) for s in player["seasons"]),
-            "pen": sum(int(s.get("pen") or 0) for s in player["seasons"]),
+            "pen": sum(s.get("pen") or 0 for s in player["seasons"]),
             "seasons": len({s["season"] for s in player["seasons"]}),
         })
 
@@ -362,6 +365,8 @@ def apply_updates(data: dict, updates: dict[str, dict], logos: dict[str, str], g
         near = [url for key, url in logos.items() if key.split(" ")[0] == town]
         return near[0] if len(near) == 1 else None
 
+    if not logos:
+        return
     for team in data["teams"]:
         if team.get("logo"):
             continue
@@ -389,6 +394,7 @@ def main():
     ap.add_argument("--discover", action="store_true", help="resolve seed seasons into leagues and seasons")
     ap.add_argument("--apply", action="store_true", help="write data.json and assets")
     ap.add_argument("--only", help="limit to one of our league ids")
+    ap.add_argument("--no-photos", action="store_true")
     ap.add_argument("--refresh", action="store_true")
     ap.add_argument("--no-seasons", dest="with_seasons", action="store_false",
                     help="bios only; don't add stat lines for seasons our feeds miss")
@@ -414,7 +420,7 @@ def main():
     stats = {
         "players": 0, "photos": 0, "photos_saved": 0, "logos_saved": 0, "seasons_added": 0,
         "name_miss": 0, "club_exact": 0, "club_town": 0, "club_miss": 0, "club_by_name": 0,
-        "fields": {"dob": 0, "birthplace": 0, "heightIn": 0, "weightLb": 0, "jersey": 0},
+        "fields": {"dob": 0, "hometown": 0, "heightIn": 0, "weightLb": 0, "jersey": 0},
     }
     received = 0
     # every box-lacrosse league we discovered — a league whose clubs we don't hold
@@ -435,7 +441,10 @@ def main():
             updates, logos, new_rows = enrich_rows(
                 rows, data, stats, season_year(season), args.with_seasons
             )
-            apply_updates(data, updates, logos, gs, stats)
+            if args.no_photos:
+                for fields in updates.values():
+                    fields.pop("photoUrl", None)
+            apply_updates(data, updates, {} if args.no_photos else logos, gs, stats)
             absorb_season_rows(data, new_rows, stats)
         if stats["players"] > before:
             print(f"  {entry['title'][:48]:<48} +{stats['players'] - before} players")
@@ -447,7 +456,7 @@ def main():
         json.dump(data, f, separators=(",", ":"))
     print(
         f"\nmatched {stats['players']} players · dob {stats['fields']['dob']} · hometown "
-        f"{stats['fields']['birthplace']} · height {stats['fields']['heightIn']} · "
+        f"{stats['fields']['hometown']} · height {stats['fields']['heightIn']} · "
         f"weight {stats['fields']['weightLb']} · jersey {stats['fields']['jersey']} · "
         f"photos {stats['photos_saved']} · logos {stats['logos_saved']} · "
         f"seasons added {stats['seasons_added']}\n"

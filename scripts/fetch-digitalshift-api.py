@@ -34,6 +34,7 @@ each site's `window.config`.
 from __future__ import annotations
 
 import argparse
+from ingest import report, write_json
 from player_identity import roster_match, remember
 import json
 import os
@@ -207,37 +208,67 @@ def seasons_and_teams(csid: str, league_id: int) -> list[dict]:
                 f"{API}/partials/stats/filters?type=division&id={div['id']}",
                 ticket=ticket(csid))).get("team", {}).get("options") or []
             for team in found:
-                teams.append({"division": div.get("name", ""), "id": team["id"],
+                teams.append({"divisionId": div["id"], "division": div.get("name", ""), "id": team["id"],
                               "name": team.get("name", "")})
         if teams:
-            out.append({"season": season.get("name", ""), "teams": teams})
+            out.append({"id": season["id"], "type": season.get("type"), "season": season.get("name", ""), "teams": teams})
     return out
 
 
-def collect(league_id: str, refresh: bool) -> dict[str, dict[str, list[dict]]]:
-    """season -> club name -> roster rows, cached per league so a re-run is a disk read."""
+def roster_path(season, team):
+    param = "tournament_id" if season["type"] == "Tournament" else "season_id"
+    return f"/partials/stats/team/roster?team_id={team['id']}&{param}={season['id']}"
+
+
+def collect(league_id: str, refresh: bool) -> dict:
+    """Keep the filter IDs even when two phases or clubs share a display name."""
     site, csid, tenant_league = TENANTS[league_id]
     path = os.path.join(CACHE, f"{league_id}.json")
-    if os.path.exists(path) and not refresh:
-        return json.load(open(path))["seasons"]
-    seasons: dict[str, dict[str, list[dict]]] = {}
-    n_seasons = 0
-    for season in seasons_and_teams(csid, tenant_league):
-        clubs: dict[str, list[dict]] = {}
-        for team in season["teams"]:
-            content = partial(csid, f"/partials/stats/team/roster?team_id={team['id']}")
-            rows = parse_roster(content)
-            if rows:
-                clubs[team["name"]] = rows
-        if clubs:
-            seasons[season["season"]] = clubs
-            n_seasons += 1
-    if not seasons:
-        raise RuntimeError(f"{site}: no usable rosters")
+    old = {}
+    if os.path.exists(path):
+        with open(path) as f:
+            old = json.load(f)["seasons"]
+        if old and not refresh:
+            report("digitalshift", "cached", league=league_id, seasons=len(old))
+            return old
+    seasons = {}
+    try:
+        for season in seasons_and_teams(csid, tenant_league):
+            clubs = {}
+            for team in season["teams"]:
+                rows = parse_roster(partial(csid, roster_path(season, team)))
+                if not rows:
+                    continue
+                context = dict(leagueId=tenant_league, seasonId=season["id"], phase=season["type"],
+                               divisionId=team["divisionId"], teamId=team["id"], team=team["name"])
+                for row in rows:
+                    row["context"] = context
+                clubs[f"{team['divisionId']}:{team['id']}"] = rows
+            if clubs:
+                seasons[f"{season['season']} [{season['id']}]"] = clubs
+            report("digitalshift", "parsed" if clubs else "empty", league=league_id,
+                   edition=season["season"], phase=season["type"], seasonId=season["id"],
+                   requested=len(season["teams"]), accepted=len(clubs))
+        if not seasons:
+            raise ValueError("empty rosters")
+        for edition, clubs in old.items():
+            current = seasons.get(edition)
+            if current is None:  # legacy display-name cache
+                current = {k: v for key, block in seasons.items() if key.startswith(edition+" [")
+                           for k, v in block.items()}
+            for name, rows in clubs.items():
+                fresh = current.get(name) or next((v for v in current.values()
+                                                   if v[0]["context"]["team"] == name), [])
+                if len(fresh) < .9 * len(rows):
+                    raise ValueError(f"partial roster for {edition} / {name}")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        if not old:
+            raise
+        print(f"{site}: {exc}, keeping prior rosters")
+        report("digitalshift", "retained", league=league_id, seasons=len(old))
+        return old
     os.makedirs(CACHE, exist_ok=True)
-    with open(path + ".tmp", "w") as cache:
-        json.dump({"site": site, "seasons": seasons}, cache)
-    os.replace(path + ".tmp", path)
+    write_json(path, {"site": site, "seasons": seasons})
     return seasons
 
 
@@ -313,7 +344,7 @@ def main() -> int:
                 bio_seasons.append(season)
             clubs_seen |= set(clubs)
             for club_name, rows in clubs.items():
-                club = norm(club_name)
+                club_name = rows[0].get("context", {}).get("team", club_name) if rows else club_name
                 rows_total += len(rows)
                 for row in rows:
                     p = roster_match(by_name.get(name_key(row["name"]), []), row["name"],
@@ -330,12 +361,9 @@ def main() -> int:
                         p["weightLb"] = pounds(row["weight"])
                         filled["weightLb"] += 1
                     city = (row["hometown"] or "").strip()
-                    if city and not (p.get("birthplace") or {}).get("city"):
-                        bp = dict(p.get("birthplace") or {"city": "", "state": "", "country": ""})
-                        bp["city"] = city
-                        bp["country"] = bp.get("country") or "CAN"
-                        p["birthplace"] = bp
-                        filled["birthplace"] += 1
+                    if city and not p.get("hometown"):
+                        p["hometown"] = city
+                        filled["hometown"] += 1
                     if not p.get("hand") and hand_of(row["shoots"]):
                         p["hand"] = hand_of(row["shoots"])
                         filled["hand"] += 1

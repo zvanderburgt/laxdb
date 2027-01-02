@@ -9,7 +9,7 @@ import runpy
 import shutil
 import tempfile
 
-from player_identity import unique_ids, source_identities, provider_conflict
+from player_identity import unique_ids, source_identities, provider_conflict, name_key, season_key
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,6 +39,12 @@ def save(directory, data, games, journal):
 def preserve_routes(data, baseline, logs):
     """Reuse public IDs and URLs for unambiguously linked provider records."""
     from collections import Counter
+    prior_teams = {t["id"]: t for t in baseline.get("teams", [])}
+    for t in data.get("teams", []):
+        old = prior_teams.get(t["id"])
+        if old and old.get("slug") == t["slug"] and old.get("logo") and not t.get("logo"):
+            t["logo"] = old["logo"]
+    by_id = {p["id"]: p for p in baseline["players"]}
     by_source = {}
     for p in baseline["players"]:
         for source in source_identities(p):
@@ -46,6 +52,10 @@ def preserve_routes(data, baseline, logs):
     candidates = {}
     for p in data["players"]:
         matches = {old["slug"]: old for key in source_identities(p) if (old := by_source.get(key))}
+        old = by_id.get(p["id"])
+        if (not matches and old and name_key(p["name"]) == name_key(old["name"])
+                and {season_key(s) for s in old["seasons"]} & {season_key(s) for s in p["seasons"]}):
+            matches[old["slug"]] = old
         if len(matches) == 1:
             old = next(iter(matches.values()))
             if provider_conflict(p, old) or (p.get("dob") and old.get("dob") and p["dob"] != old["dob"]):
@@ -58,6 +68,11 @@ def preserve_routes(data, baseline, logs):
         old = candidates.get(p["id"])
         if not old or counts[old["slug"]] != 1:
             continue
+        for field in ("photo", "hometown", "heightIn", "weightLb", "hand", "dob", "highSchool"):
+            if not p.get(field) and old.get(field):
+                p[field] = old[field]
+        if old.get("careerLine") and not p.get("careerLine") and p["seasons"] == old["seasons"]:
+            p["careerLine"] = old["careerLine"]
         if old["id"] not in ids:
             if p["id"] in logs:
                 logs[old["id"]] = logs.pop(p["id"])

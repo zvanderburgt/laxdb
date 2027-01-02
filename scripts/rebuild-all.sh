@@ -5,17 +5,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 refresh=()
+photos=()
+season=$(PYTHONPATH=scripts python3 -c "from ingest import SEASON; print(SEASON)")
 stage_only=false
 for arg in "$@"; do
   case "$arg" in
     --refresh) refresh=(--refresh) ;;
     --stage-only) stage_only=true ;;
-    --no-photos) ;;
+    --no-photos) photos=(--no-photos) ;;
     *) echo "Unknown option $arg" >&2; exit 2 ;;
   esac
 done
 mkdir -p .scratch scripts/.cache
 stage=$(mktemp -d "$root/.scratch/rebuild.XXXXXXXX")
+export LAXDB_IMPORT_REPORT="$stage/.scratch/providers.jsonl"
 echo "Staged rebuild at $stage"
 mkdir -p "$stage/scripts" "$stage/.scratch" "$stage/data"
 cp scripts/*.py "$stage/scripts/"
@@ -25,34 +28,37 @@ ln -s "$root/scripts/.cache" "$stage/scripts/.cache"
 if [[ -d scripts/.pylibs ]]; then ln -s "$root/scripts/.pylibs" "$stage/scripts/.pylibs"; fi
 (
   cd "$stage"
-  python3 scripts/fetch-real-data.py "$@"
+  python3 scripts/fetch-historical-results.py
+  python3 scripts/fetch-rankings.py
+  python3 scripts/fetch-real-data.py "${refresh[@]}" "${photos[@]}"
 )
 # The shared NetFront cache is independent of the staged publication.
-python3 scripts/fetch-netfront-db.py "${refresh[@]}"
+python3 scripts/fetch-netfront-db.py --active-year "$season" "${refresh[@]}"
 python3 scripts/fetch-netfront-bio.py "${refresh[@]}"
 (
   cd "$stage"
-  python3 scripts/import-netfront-db.py --apply --source "$root/.scratch/netfront-db.jsonl" \
+  python3 scripts/import-netfront-db.py --apply --baseline "$root/public/data.json" --source "$root/.scratch/netfront-db.jsonl" \
     --bio "$root/.scratch/netfront-bio.jsonl"
   python3 scripts/refresh-schools.py --apply --review-out .scratch/school-review.json "${refresh[@]}"
-  python3 scripts/fetch-logos.py
-  python3 scripts/fetch-headshots.py
-  python3 scripts/fetch-d1-rosters.py --apply "${refresh[@]}"
-  python3 scripts/fetch-d1-rosters.py --apply --extra-only --season 2026 "${refresh[@]}"
+  if (( ! ${#photos[@]} )); then
+    python3 scripts/fetch-logos.py
+    python3 scripts/fetch-headshots.py
+  fi
+  python3 scripts/fetch-d1-rosters.py --apply "${photos[@]}" "${refresh[@]}"
+  python3 scripts/fetch-d1-rosters.py --apply "${photos[@]}" --extra-only --season "$season" "${refresh[@]}"
   python3 scripts/import-gamesheet-season.py --apply "${refresh[@]}"
-  python3 scripts/fetch-gamesheet.py --apply "${refresh[@]}"
+  python3 scripts/fetch-gamesheet.py --apply "${photos[@]}" "${refresh[@]}"
   python3 scripts/import-gs-pages.py --apply
   python3 scripts/fetch-digitalshift-api.py --apply "${refresh[@]}"
   python3 scripts/fetch-pll-profiles.py --apply "${refresh[@]}"
-  python3 scripts/fetch-wikipedia-hands.py --apply
+  python3 scripts/fetch-wikipedia-hands.py --apply "${refresh[@]}"
   python3 scripts/repair-data.py
-  python3 scripts/fetch-franchises.py --apply
+  python3 scripts/fetch-franchises.py --apply "${refresh[@]}"
   python3 scripts/fetch-positions.py --apply
   python3 scripts/merge-now.py --baseline "$root/public/data.json"
-  python3 scripts/fetch-historical-results.py 2026 2025 2024 2023
   python3 scripts/attach-history.py
   python3 scripts/update-rankings.py
-  python3 scripts/fetch-scores.py 2026 2025
+  python3 scripts/fetch-scores.py --from-history "$season" "$((season - 1))"
   python3 scripts/check-data.py --baseline "$root/public/data.json"
   python3 scripts/audit-player-duplicates.py --no-legacy
 )

@@ -144,10 +144,10 @@ def fetch_wikitext(titles: list[str], refresh: bool) -> dict[str, str]:
     os.makedirs(CACHE, exist_ok=True)
     store_path = os.path.join(CACHE, "wikitext.json")
     store: dict[str, str] = {}
-    if os.path.exists(store_path) and not refresh:
+    if os.path.exists(store_path):
         with open(store_path) as f:
             store = json.load(f)
-    todo = [t for t in titles if t not in store]
+    todo = [t for t in titles if refresh or not store.get(t)]
     for i in range(0, len(todo), 50):
         batch = todo[i:i + 50]
         d = api({
@@ -158,12 +158,14 @@ def fetch_wikitext(titles: list[str], refresh: bool) -> dict[str, str]:
             rev = page.get("revisions")
             if not rev:
                 continue
-            store[page["title"]] = rev[0]["slots"]["main"]["content"]
+            if content := rev[0]["slots"]["main"].get("content"):
+                store[page["title"]] = content
         print(f"  fetched {min(i + 50, len(todo))}/{len(todo)}")
         if i + 50 < len(todo):
             time.sleep(0.8)
-    with open(store_path, "w") as f:
-        json.dump(store, f)
+    from ingest import write_json, report
+    write_json(store_path, store)
+    report("wikipedia-hands", "cached" if not todo else "updated", requested=len(todo), accepted=len(store))
     return store
 
 

@@ -1,5 +1,13 @@
 # Ingestion and recovery
 
+See the [January 2027 source audit](import-source-audit.md) for verified coverage gaps and refresh priorities.
+
+**Before the first load of these snapshots**, run `npm run db:schema` against
+the intended database with its existing schema configuration. The upgrade
+changes penalty minutes to numeric, rebuilds dependent views in one transaction
+and adds a separate hometown field. The loader rejects the old integer column.
+The production refresh workflow does not apply migrations.
+
 Run commands from the repository root. Install the project's Node dependencies and
 prepare Python before using the PDF, image and browser importers.
 
@@ -14,23 +22,62 @@ bash scripts/rebuild-all.sh --stage-only
 The script prints its working directory under `.scratch/rebuild.*`. It shares
 the fetch caches, builds a separate copy of the public data, checks coverage,
 audits duplicate candidates and runs the database loader in dry-run mode.
-Use `--refresh` to request fresh provider data. Inspect provider errors, the
-staged `.scratch/school-review.json` and the duplicate audit before publishing.
+Use `--refresh` to request fresh provider data and `--no-photos` to skip
+image downloads. Inspect the staged `.scratch/providers.jsonl`,
+`.scratch/school-review.json` and duplicate audit before publishing.
+The provider report records outcomes and counts. Filter it for failed,
+retained, blocked, partial, unmatched and conflicting data. Standalone
+commands can append to the same report via `LAXDB_IMPORT_REPORT`.
 **Omitting `--stage-only` runs a new rebuild, promotes files, loads Supabase
 and deploys to Netlify.** The full run keeps replaced public files under
 `previous/` in its working directory.
 
 The baseline check flags a lost league, a missing league-season or tracked
 biography field, and losses over 10% in groups with at least 20 records.
-It also checks the number of player game logs against the previous snapshot.
-Coverage checks can miss individual schools and stale cache entries. Compare
-team totals with the published season report when changing an adapter.
+It also compares active school and MCLA rosters, box phases, career summaries
+and game counts by league and year. Finals must agree across D1 results,
+scores and standings. Required history sections, honors, poll rows, team
+links, goalie coverage and penalty units are checked even on a cold start.
+
+## Provider refreshes
+
+Set the target season in [ingest.py](../scripts/ingest.py). Review year-specific
+PDF URLs and honors editions before changing it. The rebuild uses one ESPN
+pass for four seasons. Scores read the staged results with `--from-history`.
+A successful day replaces its prior events. A failed date retains validated
+prior finals or stops publication if the date cannot be recovered. Sparse
+older seasons stay in the results archive and are excluded from team records.
+
+Polls come from published HTML and embedded USILA rankings. A failed poll
+keeps its last edition with a stale flag. Only a change in rows adds an
+edition to the archive. On a targeted poll run, use both commands.
+
+```sh
+python3 scripts/fetch-rankings.py --only rpi
+python3 scripts/update-rankings.py
+```
+
+MCLA links are scoped to a team and season. Game pages are read once for both
+sides. The activity log is partial because the provider also lists inactive
+players. Scrimmages and exhibitions are excluded. Player logs exceeding
+published appearances, scoring or goalie totals go to the provider report.
+The first 429 stops new MCLA requests for the run. Resume after cooldown
+without `--refresh` to reuse the cache.
+
+NetFront uses the sitemap and separate regular and playoff rows. Rebuilds
+retain legacy club metadata and archived box lines that lack modern IDs.
+Use `python3 scripts/fetch-netfront-bio.py --box-sample 3` with a populated
+NetFront cache to sample up to three box-only players per competition.
+GameSheet saved pages are partial exports. Keep the HTML when regenerating
+the versioned roster JSON. Digitalshift caches retain competition, division
+and team IDs, including tournament context. The position pass also accepts
+legacy caches until the next refresh.
 
 ## Targeted school refresh
 
 ```sh
 mkdir -p .scratch/schools
-cp public/data.json public/games.json .scratch/schools/
+cp public/{data,games,scores,history-results,rankings,rankings-history,franchises}.json .scratch/schools/
 python3 scripts/refresh-schools.py --include-d1 --year 2026 \
   --data .scratch/schools/data.json --review-out .scratch/schools/review.json --apply
 python3 scripts/merge-now.py --directory .scratch/schools

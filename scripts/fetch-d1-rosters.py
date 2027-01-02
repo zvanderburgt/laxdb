@@ -25,12 +25,14 @@ import json
 import os
 import re
 import sys
+import time
+from ingest import SEASON, report
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "public", "data.json")
 CACHE = os.path.join(ROOT, "scripts", ".cache", "d1")
 
-DEFAULT_SEASONS = (2022, 2023, 2024, 2025)
+DEFAULT_SEASONS = tuple(range(SEASON - 4, SEASON))
 
 # "Sr." on a 2023 roster graduates in 2023; a freshman graduates three years later
 CLASS_OFFSET = {
@@ -54,34 +56,45 @@ def importer():
 
 def url_variants(site: str, season: int) -> list[str]:
     """Sidearm sites mostly use /roster/<year>; a few want the academic span."""
-    tail = str(season + 1)[-2:]
+    tail = str(season)[-2:]
     return [
         school_stats.url(site, "roster", season),
-        f"https://{site}/sports/mens-lacrosse/roster/{season}-{tail}",
+        f"https://{site}/sports/mens-lacrosse/roster/{season-1}-{tail}",
         f"https://{site}/sports/mlax/roster/{season}",
     ]
 
 
 def page(imp, site: str, season: int, refresh: bool) -> str | None:
     stem = os.path.join(CACHE, f"{re.sub(r'[^a-z0-9]+', '-', site)}-{season}")
-    if os.path.exists(stem + ".html") and not refresh:
+    previous = None
+    if os.path.exists(stem + ".html"):
         with open(stem + ".html") as f:
-            return f.read()
+            cached = f.read()
+        if school_stats.roster_year(cached, season):
+            if not refresh:
+                return cached
+            previous = cached
     # a school that has no archived page is remembered, so the next run spends nothing on
     # it instead of re-trying three URL shapes every time
-    if os.path.exists(stem + ".miss") and not refresh:
+    missed = os.path.exists(stem + ".miss")
+    if missed and not refresh and time.time() - os.path.getmtime(stem + ".miss") < 86400:
         return None
     for url in url_variants(site, season):
         try:
-            html = imp.get(url)
+            html = imp.get(url, refresh=missed)
         except Exception:  # noqa: BLE001
             continue
-        if html and len(html) > 20_000 and imp.parse_roster_page(html):
+        if html and len(html) > 20_000 and school_stats.roster_year(html, season) and imp.parse_roster_page(html):
             os.makedirs(CACHE, exist_ok=True)
             with open(stem + ".html", "w") as f:
                 f.write(html)
+            if os.path.exists(stem + ".miss"):
+                os.unlink(stem + ".miss")
             return html
     os.makedirs(CACHE, exist_ok=True)
+    report("d1-roster", "retained" if previous else "missing", site=site, year=season)
+    if previous:
+        return previous
     with open(stem + ".miss", "w") as f:
         f.write("\n".join(url_variants(site, season)))
     return None

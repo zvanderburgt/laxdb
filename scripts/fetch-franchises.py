@@ -75,17 +75,22 @@ def api(params: dict) -> dict | None:
         return None
 
 
-def wikitext(title: str) -> str:
+def wikitext(title: str, refresh=False) -> str:
     os.makedirs(CACHE, exist_ok=True)
     path = os.path.join(CACHE, re.sub(r"[^a-z0-9]+", "-", title.lower()) + ".json")
+    previous = ""
     if os.path.exists(path):
         with open(path) as f:
-            return json.load(f).get("wikitext") or ""
+            previous = json.load(f).get("wikitext") or ""
+        if previous and not refresh:
+            return previous
     data = api({"action": "parse", "page": title, "prop": "wikitext", "redirects": "1"})
     text = ((data or {}).get("parse") or {}).get("wikitext") or ""
-    with open(path, "w") as f:
-        json.dump({"title": title, "wikitext": text}, f)
     time.sleep(0.15)
+    if not text:
+        return previous
+    from ingest import write_json
+    write_json(path, {"title": title, "wikitext": text})
     return text
 
 
@@ -127,7 +132,7 @@ def lineage(text: str) -> list[dict]:
     return rows
 
 
-def wiki_groups(data: dict, only: str | None) -> tuple[list[dict], list[dict]]:
+def wiki_groups(data: dict, only: str | None, refresh=False) -> tuple[list[dict], list[dict]]:
     by_name: dict[str, list[dict]] = defaultdict(list)
     for team in data["teams"]:
         by_name[norm(team["name"])].append(team)
@@ -144,7 +149,7 @@ def wiki_groups(data: dict, only: str | None) -> tuple[list[dict], list[dict]]:
         if not page:
             continue
         pages += 1
-        rows = lineage(wikitext(page))
+        rows = lineage(wikitext(page, refresh))
         if len(rows) < 2:
             continue
         chains += 1
@@ -156,9 +161,9 @@ def wiki_groups(data: dict, only: str | None) -> tuple[list[dict], list[dict]]:
             end = row["to"] if row["to"] is not None else 9999
             if end < COVERAGE_START:
                 continue
-            for candidate in by_name.get(norm(row["name"]), []):
-                members.append({**row, "teamId": candidate["id"]})
-                break
+            ids = {c["id"] for c in by_name.get(norm(row["name"]), [])}
+            if len(ids) == 1:
+                members.append({**row, "teamId": ids.pop()})
         if len({m["teamId"] for m in members}) < 2:
             partial.append({"page": page, "names": rows})
             continue
@@ -262,6 +267,7 @@ def alias_groups(data: dict, only: str | None) -> list[dict]:
 # ------------------------------------------------------------------------ apply
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--refresh", action="store_true")
     ap.add_argument("--scan", action="store_true")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--league", help="limit to one league id")
@@ -270,13 +276,15 @@ def main():
     with open(DATA) as f:
         data = json.load(f)
 
-    wiki, partial = wiki_groups(data, args.league)
+    wiki, partial = wiki_groups(data, args.league, args.refresh)
     alias = alias_groups(data, args.league)
 
     # a club already described by a Wikipedia lineage doesn't need an alias group
     claimed = {n["teamId"] for g in wiki for n in g["names"] if n.get("teamId")}
     alias = [g for g in alias if not {n["teamId"] for n in g["names"]} <= claimed]
     groups = wiki + alias
+    from ingest import report
+    report("wikipedia-franchises", "parsed", accepted=len(wiki), aliases=len(alias), unmatched=len(partial))
 
     for g in groups:
         chain = " · ".join(f"{n['name']} ({n['from'] or '?'}–{n['to'] or 'now'})" for n in g["names"])

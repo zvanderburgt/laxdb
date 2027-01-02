@@ -1,23 +1,15 @@
 #!/usr/bin/env python3
-"""
-Poll rankings — the sources that need a real browser.
-
-ncaa.com renders its rankings tables client-side and usila.org ships the coaches poll
-inside a widget, so plain HTTP returns empty tables. This drives the bundled Chromium
-through cdp.py, reads the rendered rows, and writes:
-
-  public/rankings.json          latest rows per poll (what the site reads)
-  public/rankings-history.json  append-only archive, one entry per poll per day
-
-Inside Lacrosse is skipped: insidelacrosse.com sits behind a Cloudflare challenge.
-
-Usage: python3 scripts/fetch-rankings.py [--only committee|rpi|usila]
-"""
-import asyncio, json, os, re, sys
+"""Refresh committee, RPI and USILA from the published HTML, preserving prior editions."""
+import argparse
+import html
+import json
+import os
+import re
+import urllib.request
 from datetime import date
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cdp
+from ingest import POLL_MIN, SEASON, report, write_json
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "public", "rankings.json")
@@ -37,27 +29,6 @@ SOURCES = {
         "url": "https://usila.org/index.aspx",
     },
 }
-
-# Every extractor gets the table's nearest heading plus its raw rows.
-EXTRACT = """
-(() => {
-  const out = [];
-  for (const t of document.querySelectorAll('table')) {
-    const rows = [...t.querySelectorAll('tr')].map(tr =>
-      [...tr.querySelectorAll('th,td')].map(c => c.innerText.replace(/\\s+/g, ' ').trim())
-    );
-    if (rows.length < 8) continue;
-    let heading = '', el = t;
-    for (let i = 0; i < 6 && el; i++) {
-      el = el.previousElementSibling;
-      if (el && el.innerText && el.innerText.trim()) { heading = el.innerText.trim().slice(0, 80); break; }
-    }
-    out.push({ heading, rows });
-  }
-  return out;
-})()
-"""
-
 
 def clean_team(raw):
     s = (raw or "").replace("\u00a0", " ").strip()
@@ -136,74 +107,83 @@ def parse_usila(tables):
 PARSERS = {"committee": parse_committee, "rpi": parse_rpi, "usila": parse_usila}
 
 
-async def fetch(key, cfg):
-    """-> (rows, edition label) for one poll."""
-    page = await cdp.open_page()
-    try:
-        await page.goto(cfg["url"], wait=5)
-        tables, rows = [], []
-        for _ in range(8):
-            tables = await page.eval(EXTRACT) or []
-            rows = PARSERS[key](tables)
-            if len(rows) >= 8:
-                break
-            await asyncio.sleep(1.5)
-        label = cfg["label"]
-        if key == "usila":
-            heading = next(
-                (t["heading"] for t in tables if re.search(r"division\s+i\b", t["heading"], re.I)), ""
-            )
-            if heading:
-                label = f"{cfg['label']} · {heading.title()}"
-        return rows, label
-    finally:
-        await page.ws.close()
+def extract(key, page):
+    heading = ""
+    if key == "rpi" and not re.search(rf"Through Games [^<]{{1,32}}\b{SEASON}\b", page, re.I):
+        raise ValueError("wrong RPI campaign")
+    if key == "usila":
+        for match in re.finditer(r"var component\s*=\s*", page):
+            try:
+                obj, _ = json.JSONDecoder().raw_decode(page, match.end())
+            except ValueError:
+                continue
+            if obj.get("type") != "ads":
+                continue
+            data = obj["data"]
+            if data["location"]["title"] != "Division I Rankings HTML Ad":
+                continue
+            page = html.unescape(data["campaigns"][0]["html"])
+            header = re.search(r"<strong>(.*?)</strong>", page, re.S)
+            heading = header[1] if header else ""
+            if not re.search(rf"\b{SEASON}\s+DIVISION I\b", heading, re.I):
+                raise ValueError("wrong USILA edition")
+            break
+        else:
+            raise ValueError("missing USILA rankings component")
+    tables = []
+    for table in re.findall(r"<table\b[^>]*>(.*?)</table>", page, re.S):
+        rows = []
+        for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, re.S):
+            cells = re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", tr, re.S)
+            rows.append([" ".join(html.unescape(re.sub("<[^>]*>", "", c)).split()) for c in cells])
+        if len(rows) >= 8:
+            tables.append(dict(heading=heading, rows=rows))
+    rows = PARSERS[key](tables)
+    minimum = POLL_MIN[key]
+    if len(rows) < minimum or rows[0]["rank"] != 1 or (key == "committee" and len(rows) != 10):
+        raise ValueError("unexpected poll coverage")
+    return rows, heading
 
 
-async def main():
-    only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
-    polls = []
-    for key, cfg in SOURCES.items():
+def fetch(key):
+    cfg = SOURCES[key]
+    request = urllib.request.Request(cfg["url"], headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        rows, heading = extract(key, response.read().decode())
+    label = cfg["label"] + (" · " + heading.title() if heading else "")
+    return dict(key=key, source=label, rows=rows, fetched=date.today().isoformat())
+
+
+def refresh(only=None):
+    previous = json.loads(Path(OUT).read_text()) if Path(OUT).exists() else {}
+    by_key = {p["key"]: p for p in previous.get("polls", [])}
+    history = json.loads(Path(HISTORY).read_text()) if Path(HISTORY).exists() else []
+    for key in SOURCES:
         if only and key != only:
             continue
         try:
-            rows, label = await fetch(key, cfg)
-        except Exception as e:
-            print(f"! {key}: {e}")
+            poll = fetch(key)
+            if len(poll["rows"]) < .95 * len(by_key.get(key, {}).get("rows", [])):
+                raise ValueError("poll lost teams")
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+            if key not in by_key:
+                raise
+            print(f"! {key}: {exc}, retaining previous poll")
+            by_key[key]["stale"] = True
+            report("rankings", "retained", poll=key, edition=by_key[key]["fetched"])
             continue
-        if not rows:
-            print(f"! {key}: no rows rendered")
-            continue
-        print(f"+ {key}: {len(rows)} teams · top {rows[0]['rank']}. {rows[0]['team']}")
-        polls.append({"key": key, "source": label, "rows": rows})
-
-    if not polls:
-        print("nothing fetched — leaving existing files untouched")
-        return 1
-
-    today = date.today().isoformat()
-    for p in polls:
-        p["fetched"] = today
-
-    with open(OUT, "w") as f:
-        json.dump({"fetched": today, "polls": polls}, f, separators=(",", ":"))
-
-    history = []
-    if os.path.exists(HISTORY):
-        try:
-            history = json.load(open(HISTORY))
-        except Exception:
-            history = []
-    for p in polls:
-        history = [h for h in history if not (h.get("key") == p["key"] and h.get("fetched") == today)]
-        history.append({"key": p["key"], "source": p["source"], "fetched": today, "rows": p["rows"]})
-    history.sort(key=lambda h: (h.get("fetched", ""), h.get("key", "")))
-    with open(HISTORY, "w") as f:
-        json.dump(history, f, separators=(",", ":"))
-
-    print(f"wrote {OUT} ({len(polls)} polls) and {HISTORY} ({len(history)} snapshots)")
-    return 0
+        by_key[key] = poll
+        report("rankings", "live", poll=key, accepted=len(poll["rows"]), edition=poll["fetched"])
+        prior = [h for h in history if h["key"] == key]
+        if not prior or prior[-1]["rows"] != poll["rows"]:
+            history = [h for h in history if (h["key"], h["fetched"]) != (key, poll["fetched"])]
+            history.append(poll)
+    polls = [by_key[key] for key in SOURCES if key in by_key]
+    write_json(OUT, dict(fetched=max(p["fetched"] for p in polls), polls=polls))
+    write_json(HISTORY, sorted(history, key=lambda h: (h["fetched"], h["key"])))
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--only", choices=SOURCES)
+    refresh(parser.parse_args().only)

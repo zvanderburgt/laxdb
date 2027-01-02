@@ -5,7 +5,7 @@ The database's team pages give stat lines only. Each `/lacrosse/player/<slug>-<i
 page adds a "Player facts" block — position, hometown, high school, height —
 which is populated for NCAA rows and near-empty for box rows (measured: 25/204
 profiles have a hometown across a stratified sample, 0/204 have a birth date,
-a hand or a weight). So this pass is worth running for NCAA competitions only.
+a hand or a weight). NCAA is the default. Use --box-sample N to measure box-only coverage.
 
   python3 scripts/fetch-netfront-bio.py --competition ncaa   # D-I and D-II men
   python3 scripts/fetch-netfront-bio.py --all
@@ -14,6 +14,7 @@ Writes JSONL keyed by NetFront player id; `import-netfront-db.py --bio` fills
 the dataset from it without overwriting a value we already hold.
 """
 import argparse
+from ingest import report
 import json
 import os
 import re
@@ -116,24 +117,37 @@ def main():
     ap.add_argument("--source", default=os.path.join(ROOT, ".scratch", "netfront-db.jsonl"))
     ap.add_argument("--out", default=os.path.join(ROOT, ".scratch", "netfront-bio.jsonl"))
     ap.add_argument("--competition", default="ncaa", help="substring filter, default 'ncaa'")
+    ap.add_argument("--box-sample", type=int, help="Sample this many box-only players per competition")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--limit", type=int)
     ap.add_argument("--refresh", action="store_true")
     args = ap.parse_args()
 
-    people = {}
+    people, college, groups = {}, set(), {}
     for line in open(args.source):
         r = json.loads(line)
         comp = r["competition"]
         if any(x in comp for x in EXCLUDE):
             continue
-        if not args.all and args.competition.lower() not in comp.lower():
+        if not args.box_sample and not args.all and args.competition.lower() not in comp.lower():
             continue
         for row in r["rows"]:
-            if row.get("npId") and row["npId"] not in people:
+            if not row.get("npId"):
+                continue
+            if "ncaa" in comp.lower():
+                college.add(row["npId"])
+            else:
+                groups.setdefault(comp, set()).add(row["npId"])
+            if row["npId"] not in people:
                 people[row["npId"]] = (row.get("npSlug") or "p", row["name"])
     ids = list(people)
+    if args.box_sample:
+        if args.box_sample < 1:
+            ap.error("sample size must be positive")
+        ids = []
+        for comp in sorted(groups):
+            ids.extend(sorted(groups[comp] - college - set(ids))[:args.box_sample])
     if args.limit:
         ids = ids[:args.limit]
 
@@ -175,6 +189,8 @@ def main():
                 out.flush()
                 with lock:
                     print(f"  {i}/{len(todo)}  {time.time() - t0:.0f}s", flush=True)
+    report("netfront-bio", "partial" if bad else "parsed", requested=len(todo), cached=len(ids)-len(todo),
+           accepted=n, failed=bad, sample=args.box_sample)
     if bad and not n:
         raise RuntimeError("All NetFront profile requests failed")
     filled = sum(1 for _ in open(args.out))

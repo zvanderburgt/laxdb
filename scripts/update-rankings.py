@@ -7,22 +7,16 @@ schedule, so this merges just `rankings.json` (plus movement from `rankings-hist
 into the existing dataset in a couple of seconds.
 
 Usage:
-  python3 scripts/fetch-rankings.py     # browser fetch -> public/rankings.json
+  python3 scripts/fetch-rankings.py     # direct fetch -> public/rankings.json
   python3 scripts/update-rankings.py    # merge into public/data.json
 """
-import json, os, re, sys
+import json, os, sys
+from ingest import d1_teams, key as norm_team
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "public", "data.json")
 POLLS = os.path.join(ROOT, "public", "rankings.json")
 HISTORY = os.path.join(ROOT, "public", "rankings-history.json")
-
-
-def norm_team(raw):
-    s = re.sub(r"[^a-z0-9]+", "", (raw or "").lower())
-    for suffix in ("university", "college", "mens", "womens", "lacrosse"):
-        s = s.replace(suffix, "")
-    return s
 
 
 def main():
@@ -35,13 +29,13 @@ def main():
 
     data = json.load(open(DATA))
     teams = [t for t in data["teams"] if t["leagueId"] == "ncaa-d1"]
-    by_key = {norm_team(t["name"]): t for t in teams}
+    by_key = d1_teams(teams)
 
     history = json.load(open(HISTORY)) if os.path.exists(HISTORY) else []
     previous = {}
     for poll in polls:
         earlier = [h for h in history if h.get("key") == poll["key"]
-                   and h.get("fetched", "") < poll.get("fetched", "")]
+                   and h["rows"] != poll["rows"] and h.get("fetched", "") < poll.get("fetched", "")]
         if earlier:
             latest = max(earlier, key=lambda h: h.get("fetched", ""))
             previous[poll["key"]] = {
@@ -53,7 +47,7 @@ def main():
         rows = []
         for r in poll.get("rows", []):
             key = norm_team(r.get("team", ""))
-            team = by_key.get(key) or next((t for k, t in by_key.items() if k.startswith(key)), None)
+            team = by_key.get(key)
             rows.append({
                 "rank": r["rank"],
                 "name": r.get("team", ""),
@@ -65,6 +59,7 @@ def main():
         out.append({
             "key": poll["key"],
             "source": poll.get("source", poll["key"]),
+            **({"stale": True} if poll.get("stale") else {}),
             "fetched": poll.get("fetched", ""),
             "rows": rows,
         })

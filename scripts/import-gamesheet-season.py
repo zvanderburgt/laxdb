@@ -35,6 +35,7 @@ from collections import defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import positions  # noqa: E402
 import player_identity as identity
+from ingest import report
 from gamesheet import player_source, GameSheet, name_key, norm, parse_height, parse_weight  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -181,6 +182,7 @@ def main() -> int:
             info = gs.season_info(season_id) or {}
             season = (info.get("start") or "")[:4]
             if not re.fullmatch(r"20\d{2}", season):
+                report("gamesheet", "blocked" if gs.blocked else "unverified-year", seasonId=season_id)
                 print(f"Skipping GameSheet {season_id}: no confirmed year")
                 continue
             rows = gs.players(season_id, limit=5000)
@@ -257,10 +259,8 @@ def main() -> int:
                     player["weightLb"] = parse_weight(row.get("weight") or "")
                     filled["weightLb"] += 1
                 city = (row.get("hometown") or "").strip()
-                if city and not (player.get("birthplace") or {}).get("city"):
-                    bp = dict(player.get("birthplace") or {"city": "", "state": "", "country": "CAN"})
-                    bp["city"] = city
-                    player["birthplace"] = bp
+                if city and not player.get("hometown"):
+                    player["hometown"] = city
                     filled["hometown"] += 1
                 if not player.get("jersey") and str(row.get("jersey") or "").strip().isdigit():
                     player["jersey"] = int(row["jersey"])

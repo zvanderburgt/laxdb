@@ -34,6 +34,7 @@ import time
 import unicodedata
 from collections import defaultdict
 import player_identity as identity
+from ingest import SEASON, report
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "public", "data.json")
@@ -178,17 +179,66 @@ def merge_row(existing, new):
     return existing
 
 
+def seed_box_history(data, baseline):
+    """Keep archived clubs and lines lacking a modern NetFront player ID.
+
+    The sitemap can add evidence to these same players via match_import. A club
+    that no longer has a page must not disappear from the historical record.
+    """
+    teams = {t["id"] for t in data["teams"]}
+    leagues = {l["id"] for l in data["leagues"]}
+    known = {p["id"]: p for p in data["players"]}
+    added = 0
+    for old in baseline["players"]:
+        if any(i.startswith("netfront:") for i in identity.source_identities(old)):
+            continue
+        box = [s for s in old["seasons"] if s["leagueId"].startswith("nf-")]
+        if not box or not all(s["leagueId"] in leagues for s in box):
+            continue
+        current = known.get(old["id"])
+        if current:
+            if identity.name_key(current["name"]) != identity.name_key(old["name"]):
+                continue
+            dates = {identity.season_key(s) for s in current["seasons"]}
+            if not any(identity.season_key(s) in dates for s in old["seasons"]):
+                continue
+            current["seasons"].extend(s for s in box if identity.season_key(s) not in dates)
+            if old.get("careerLine"):
+                current["careerLine"] = old["careerLine"]
+        elif len(box) == len(old["seasons"]):
+            data["players"].append(old)
+        else:
+            continue
+        added += len(box)
+    used = {s["teamId"] for p in data["players"] for s in p["seasons"]}
+    for t in baseline["teams"]:
+        if t["id"] in used and t["id"] not in teams and t["leagueId"] in leagues:
+            data["teams"].append(t)
+    report("netfront-archive", "retained", accepted=added)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", default=os.path.join(ROOT, ".scratch", "netfront-db.jsonl"))
     ap.add_argument("--bio", default=os.path.join(ROOT, ".scratch", "netfront-bio.jsonl"))
     ap.add_argument("--data", default=DATA, help="dataset to merge into (default public/data.json)")
     ap.add_argument("--ids-out", default=IDS)
+    ap.add_argument("--baseline", help="Prior data.json for club IDs, routes and metadata")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--only", action="append", help="league id (repeatable)")
     args = ap.parse_args()
 
     data = load_data(args.data)
+    prior = []
+    if args.baseline:
+        baseline = load_data(args.baseline)
+        prior = baseline["teams"]
+        if not args.only:
+            for lg in baseline["leagues"]:
+                if lg["id"].startswith("nf-") and not any(l["id"] == lg["id"] for l in data["leagues"]):
+                    data["leagues"].append(lg)
+            seed_box_history(data, baseline)
+        del baseline
     leagues = {l["id"]: l for l in data["leagues"]}
     teams = {t["id"]: t for t in data["teams"]}
     teams_by_lg = defaultdict(list)
@@ -223,7 +273,7 @@ def main():
     for line in open(args.source):
         r = json.loads(line)
         comp = r["competition"]
-        if comp in EXCLUDE:
+        if int(r["year"]) > SEASON or comp in EXCLUDE:
             continue
         if comp not in EXISTING and comp not in NEW_LEAGUES:
             continue
@@ -244,33 +294,37 @@ def main():
         added_leagues.append(lid)
 
     # ---- teams ----
+    for team in prior:
+        if team["id"] not in teams:
+            teams_by_lg[team["leagueId"]].append(team)
+
     def match_team(lid, rec):
         slug = rec["teamSlug"]
-        if "t-" + slug in teams:
-            return teams["t-" + slug]
-        if lid not in EXISTING.values():
-            return None  # a new competition: every club is new
         pool = teams_by_lg.get(lid, [])
+        for team in pool:
+            if team["id"] == "t-" + slug or team["slug"] == slug:
+                return team
         key = norm(rec["teamName"])
-        key = TEAM_ALIASES.get(key, key)
-        pool_by_name = {norm(t["name"]): t for t in pool}
-        for cand in (key, norm(rec["teamName"])):
-            if cand in pool_by_name:
-                return pool_by_name[cand]
-        first = " ".join(key.split()[:2])
-        hits = [t for t in pool if norm(t["name"]).startswith(first + " ")
-                or norm(t["name"]) == first]
+        names = {key, TEAM_ALIASES.get(key, key)}
+        hits = [t for t in pool if norm(t["name"]) in names]
         if len(hits) == 1:
             return hits[0]
+        if lid == "ncaa-d1":
+            from ingest import d1_teams, key as school_key
+            return d1_teams(pool).get(school_key(rec["teamName"]))
         return None
 
     added_teams = []
     club_team = {}
     for lid, rec in recs:
         slug = rec["teamSlug"]
-        if slug in club_team:
+        if (lid, slug) in club_team:
             continue
         t = match_team(lid, rec)
+        if t is not None and t["id"] not in teams:
+            teams[t["id"]] = t
+            data["teams"].append(t)
+            added_teams.append(t["id"])
         if t is None:
             tid = "t-" + slug
             if tid in teams:
@@ -286,12 +340,12 @@ def main():
             teams_by_lg[lid].append(t)
             data["teams"].append(t)
             added_teams.append(t["id"])
-        club_team[slug] = t
+        club_team[lid, slug] = t
 
     # ---- player clusters (one person per NetFront id) ----
     clusters = defaultdict(list)
     for lid, rec in recs:
-        t = club_team[rec["teamSlug"]]
+        t = club_team[lid, rec["teamSlug"]]
         for row in rec["rows"]:
             if not row.get("gp"):
                 # a roster listing with no games played; it would add a hollow
@@ -371,9 +425,8 @@ def main():
                 player["weightLb"] = bio["weightLb"]
             if not player.get("highSchool") and bio.get("highSchool"):
                 player["highSchool"] = bio["highSchool"]
-            if not (player.get("birthplace") or {}).get("city") and bio.get("hometown"):
-                player["birthplace"] = {"city": bio["hometown"], "state": bio.get("region") or "",
-                                        "country": bio.get("country") or ""}
+            if not player.get("hometown") and bio.get("hometown"):
+                player["hometown"] = ", ".join(filter(None, (bio["hometown"], bio.get("region"))))
             if player.get("position") in (None, "", "R") and bio.get("code"):
                 player["position"] = bio["code"]
                 player["positionName"] = POS_LABEL.get(bio["code"], player.get("positionName", ""))
@@ -391,10 +444,6 @@ def main():
             p["teamId"] = last["teamId"]
             p["leagueId"] = last["leagueId"]
         p["seasons"].sort(key=lambda s: s.get("season") or "")
-        if p.get("classYear") in (None, 0):
-            p["classYear"] = int(last["season"])
-        if p.get("gradYear") in (None, 0):
-            p["gradYear"] = int(last["season"])
 
     # ---- slugs: one holder per URL, and no club left empty ----
     # data.json's slugs are the site's routes, so an existing record keeps his
@@ -421,6 +470,8 @@ def main():
             data["teams"] = [t for t in data["teams"] if t["id"] != tid]
             added_teams.remove(tid)
 
+    report("netfront-import", "parsed", raw=len(clusters), matched=matched, created=len(created),
+           ambiguous=unmatched_names, phaseReview=len(phase_review), added=new_rows)
     # ---- report ----
     row_total = sum(len(p.get("seasons", [])) for p in players)
     print(f"leagues   {len(data['leagues'])} (+{len(added_leagues)}: {', '.join(added_leagues) or '—'})")
@@ -497,12 +548,12 @@ def new_player(key, name, position, rows):
         "heightIn": None,
         "weightLb": None,
         "birthplace": {"city": "", "state": "", "country": ""},
-        "classYear": last_year,
-        "gradYear": last_year,
+        "classYear": None,
+        "gradYear": None,
         "teamId": None,
         "leagueId": None,
         "jersey": None,
-        "status": "Active" if last_year >= 2025 else "Inactive",
+        "status": "Active" if last_year >= SEASON - 1 else "Inactive",
         "scouting": {"report": "", "author": "", "date": "", "grades": {}},
         "seasons": [],
         "photo": None,

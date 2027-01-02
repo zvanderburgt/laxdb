@@ -21,6 +21,7 @@ Team slug -> competition is not in the slug (an NCAA slug is just
 ("NCAA Division II Men's Lacrosse"). Collect the mapping from the output.
 """
 import argparse
+from ingest import SEASON, report
 import json
 import os
 import re
@@ -181,6 +182,8 @@ def team_slugs():
 
 def fetch_team(slug, min_season, verbose=False, cached=None, active_year=None):
     base = f"{BASE}/team/{slug}/"
+    if active_year is None:
+        active_year = SEASON
     html = get(base)
     head, seasons, rosters = parse_team_page(html)
     head["slug"] = slug
@@ -190,7 +193,7 @@ def fetch_team(slug, min_season, verbose=False, cached=None, active_year=None):
             raise ValueError(f"{slug} no longer lists any seasons")
         return head, []
     for sid, meta in seasons.items():
-        if meta["year"] < min_season:
+        if meta["year"] < min_season or meta["year"] > SEASON:
             continue
         key = (meta["year"], meta["phase"])
         if cached and (slug, int(sid), meta["phase"]) in cached and meta["year"] < active_year:
@@ -237,7 +240,7 @@ def main():
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--refresh", action="store_true", help="also refresh completed seasons")
-    ap.add_argument("--active-year", type=int, default=time.gmtime().tm_year)
+    ap.add_argument("--active-year", type=int, default=SEASON)
     args = ap.parse_args()
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
@@ -289,6 +292,8 @@ def main():
                 el = time.time() - t0
                 print(f"  {i}/{len(todo)} clubs  {written} club-seasons  "
                       f"{rows} rows  {el:.0f}s", flush=True)
+    report("netfront", "partial" if errs else "parsed", year=args.active_year, accepted=written,
+           cached=len(cache), rows=rows, failed=errs)
     if not cache:
         raise RuntimeError("No NetFront records found")
     # Save successful club-seasons even on a partial run. Keep the previous

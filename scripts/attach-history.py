@@ -8,18 +8,12 @@ Merged in place so it does not need a full re-import.
 
 Usage: python3 scripts/attach-history.py
 """
-import json, os, re, sys
+import json, os, sys
+import ingest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "public", "data.json")
 RESULTS = os.path.join(ROOT, "public", "history-results.json")
-
-
-def norm_team(raw):
-    s = re.sub(r"[^a-z0-9]+", "", (raw or "").lower())
-    for suffix in ("university", "college", "mens", "lacrosse"):
-        s = s.replace(suffix, "")
-    return s
 
 
 def main():
@@ -28,22 +22,8 @@ def main():
     seasons = json.load(open(RESULTS))
     data = json.load(open(DATA))
 
-    # index our D1 teams by a few aliases so "North Carolina" matches "North Carolina Tar Heels"
     teams = [t for t in data["teams"] if t["leagueId"] == "ncaa-d1"]
-    by_alias = {}
-    for t in teams:
-        for alias in {norm_team(t["name"]), norm_team(t["shortName"]), norm_team(t["slug"])}:
-            if alias:
-                by_alias.setdefault(alias, t)
-
-    def resolve(name):
-        key = norm_team(name)
-        if key in by_alias:
-            return by_alias[key]
-        for alias, team in by_alias.items():
-            if alias.startswith(key) or key.startswith(alias):
-                return team
-        return None
+    by_alias = ingest.d1_teams(teams)
 
     # ESPN returns only a slice of the 2023/2024 schedules (median 4-5 games per team vs
     # 15 for 2025), so only seasons that look complete are attached
@@ -56,15 +36,14 @@ def main():
             counts[g["away"]] = counts.get(g["away"], 0) + 1
         if counts and statistics.median(counts.values()) >= 12:
             complete[season] = games
-        else:
+        elif counts:
             print(f"  skipping {season}: median {statistics.median(counts.values()):.0f} games/team")
 
     totals = {}
     for season, games in complete.items():
         for g in games:
-            for side, opp, gf, ga in ((g["home"], g["away"], g["hs"], g["as"]),
-                                      (g["away"], g["home"], g["as"], g["hs"])):
-                team = resolve(side)
+            for side, gf, ga in (("home", g["hs"], g["as"]), ("away", g["as"], g["hs"])):
+                team = ingest.espn_team(by_alias, g, side)
                 if not team:
                     continue
                 key = (team["id"], season)

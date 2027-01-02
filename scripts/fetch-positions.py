@@ -132,7 +132,9 @@ def digitalshift_evidence(by_name, team_by_id, data: dict) -> tuple[dict, dict]:
                 for row in rows:
                     code = positions.resolve([row.get("pos")])
                     name = row.get("name", "")
-                    cand = roster_match(by_name.get(name_key(name), []), name, club, lid, team_by_id, year)
+                    context = row.get("context", {})
+                    team = context.get("team", club)
+                    cand = roster_match(by_name.get(name_key(name), []), name, team, lid, team_by_id, year)
                     if code and cand:
                         found[cand["id"]].append((year or "", code, "digitalshift"))
                         stats["rows"] += 1

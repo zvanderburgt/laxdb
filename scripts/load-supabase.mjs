@@ -45,7 +45,7 @@ const TABLES = {
   players: [
     ["slug", "t"], ["id", "t"], ["firstName", "t"], ["lastName", "t"], ["name", "t"],
     ["position", "t"], ["positionName", "t"], ["hand", "t"], ["heightIn", "i"], ["weightLb", "i"],
-    ["dob", "t"], ["birthplace", "j"], ["classYear", "i"], ["gradYear", "i"], ["teamId", "t"],
+    ["dob", "t"], ["birthplace", "j"], ["hometown", "t"], ["classYear", "i"], ["gradYear", "i"], ["teamId", "t"],
     ["leagueId", "t"], ["jersey", "i"], ["status", "t"], ["scouting", "j"], ["photo", "t"],
     ["experience", "i"], ["highSchool", "t"], ["careerLine", "j"], ["ord", "i"],
   ],
@@ -61,7 +61,7 @@ const TABLES = {
   seasons: [
     ["playerSlug", "t"], ["playerId", "t"], ["ord", "i"], ["season", "i"], ["teamId", "t"], ["leagueId", "t"], ["type", "t"],
     ["gp", "i"], ["gs", "i"], ["g", "i"], ["a", "i"], ["pts", "i"], ["sh", "i"], ["gb", "i"],
-    ["to", "i"], ["ct", "i"], ["foW", "i"], ["foA", "i"], ["pen", "i"], ["min", "i"],
+    ["to", "i"], ["ct", "i"], ["foW", "i"], ["foA", "i"], ["pen", "n"], ["min", "i"],
     ["ga", "i"], ["sv", "i"], ["w", "i"], ["l", "i"], ["gaa", "n"], ["svp", "n"],
   ],
 };
@@ -106,6 +106,10 @@ function readEnv(path) {
 
 console.log(`reading ${DATA_PATH}`);
 const data = JSON.parse(readFileSync(DATA_PATH, "utf8"));
+for (const [key, min] of Object.entries({ champions: 100, programs: 15, tewaaraton: 20, records: 10 })) {
+  const rows = key === "records" ? data.history?.records?.sections : data.history?.[key];
+  if (!Array.isArray(rows) || rows.length < min) die("Incomplete history", key);
+}
 
 // the dataset's own order decides the default league on /leaders, exactly as `seasons.ord` decides
 // which of a player's rows `currentSeason()` means
@@ -207,9 +211,13 @@ if (existsSync(gamesPath)) {
   };
 
   const slugById = new Map();
+  const d1Seasons = new Set();
   for (const p of data.players) {
     if (slugById.has(p.id) && logs[p.id]) die("ambiguous player game log", p.id);
     slugById.set(p.id, p.slug);
+    for (const s of p.seasons) {
+      if (s.leagueId === "ncaa-d1") d1Seasons.add(p.id + "|" + s.season);
+    }
   }
 
   for (const [playerId, games] of Object.entries(logs)) {
@@ -218,6 +226,7 @@ if (existsSync(gamesPath)) {
     const bySeason = new Map();
     for (const g of games) {
       const season = String(g?.date ?? "").slice(0, 4);
+      if (!d1Seasons.has(playerId + "|" + season)) continue;
       const team = lookup(g?.opponent);
       const elo = Number(team?.elo);
       if (!Number.isFinite(elo) || !elo) continue;
@@ -381,6 +390,9 @@ try {
     "select pg_try_advisory_xact_lock(hashtext('laxdb-refresh')) as acquired",
   );
   if (!lock.acquired) throw new Error("Another refresh is running");
+  const minutes = await client.query(`select 1 from information_schema.columns
+    where table_schema='public' and table_name='seasons' and column_name='pen' and data_type='numeric'`);
+  if (!minutes.rowCount) throw new Error("Apply the numeric penalty minutes schema before loading");
   const { rows: [current] } = await client.query(`
     select (select count(*) from public.players) as players,
            (select count(*) from public.seasons) as seasons,
@@ -477,6 +489,11 @@ async function verifyAndBuildPools() {
   ok &&= orphanPass;
   console.log(`  ${orphanPass ? "ok  " : "FAIL"} orphans    ${seasons_without_player}`);
 
+  const expectedMinutes = seasons.reduce((sum, row) => sum + (row.pen ?? 0), 0);
+  const actualMinutes = await client.query('select sum("pen") as minutes from public.player_career');
+  if (Math.abs(Number(actualMinutes.rows[0].minutes) - expectedMinutes) > 1e-6) {
+    throw new Error("Penalty minutes changed during the load");
+  }
   if (!ok) throw new Error("Row counts, point totals or player references failed verification");
 
   /* ------------------------- materialised views ----------------------------- */

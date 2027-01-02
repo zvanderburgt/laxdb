@@ -101,14 +101,14 @@ def main():
         if not domain:
             continue
         photos = {}
-        for url in (imp.school_stats.url(domain, "roster", 2026), imp.school_stats.url(domain, "roster")):
+        for url in (imp.school_stats.url(domain, "roster", imp.SEASON), imp.school_stats.url(domain, "roster")):
             try:
-                raw, ctype = get(url)
+                page = imp.get(url)
             except Exception:
                 continue
-            if "html" not in ctype:
+            if not imp.school_stats.roster_year(page, imp.SEASON):
                 continue
-            found = parse_roster(raw.decode("utf-8", "ignore"))
+            found = parse_roster(page)
             photos.update(found)
             if len(found) > 20:
                 break

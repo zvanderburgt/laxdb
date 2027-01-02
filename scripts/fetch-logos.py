@@ -146,11 +146,11 @@ def main():
             print(f"  ? {team['name']}: no domain on file")
             continue
         html = ""
-        for path in ("/sports/mens-lacrosse/stats/2026", "/sports/mens-lacrosse", "/"):
+        for url in (imp.school_stats.url(domain, "stats", imp.SEASON),
+                    f"https://{domain}/sports/mens-lacrosse", f"https://{domain}/"):
             try:
-                raw, ctype = get("https://" + domain + path)
-                if "html" in ctype:
-                    html = raw.decode("utf-8", "ignore")
+                html = imp.get(url)
+                if "<html" in html.lower():
                     break
             except Exception:
                 continue

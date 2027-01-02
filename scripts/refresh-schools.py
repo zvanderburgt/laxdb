@@ -108,7 +108,7 @@ def refresh(data, schools, years, cache, use_cache, get, review=None):
                         if len(entries) > 1:
                             corrections.append((player, record, dict(record), entries, site, r))
                         counts["verified_split"] += 1
-                    record.update({k: v for k, v in r.items() if k != "name" and v is not None})
+                    record.update({k: v for k, v in r.items() if k not in ("name", "rosterRef") and v is not None})
                     counts["matched"] += 1
     # A confirmed split is only replaced on two existing profiles when the
     # complete careers also pass the resolver. Avoid inflating unresolved pairs.

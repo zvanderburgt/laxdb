@@ -211,3 +211,11 @@ def complete_penn_state(rows, dates, normalize, cache, use_cache):
         path.write_bytes(raw)
     if len(played) != 16 or sum(r["g"] for r in rows.values()) != 200:
         raise ValueError("Incomplete Penn State 2026 report")
+
+
+def roster_year(page, season):
+    title = re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
+    if not title:
+        return False
+    years = re.findall(r"\b(20\d{2})(?:[-/](\d{2,4}))?\b", title[1])
+    return any(int(("20" + end[-2:]) if end else start) == season for start, end in years)

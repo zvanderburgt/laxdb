@@ -3,26 +3,31 @@
 Build a REAL dataset for LAXDB from public sources.
 
   • NCAA D1 men's lacrosse — per-school cumulative statistics + rosters
-    (Sidearm-powered athletics sites), 2026 and 2025 seasons.
+    (Sidearm-powered athletics sites), five seasons.
   • NCAA.com individual stat categories — goalie lines (save %, GAA, saves)
     because school cumulative pages omit the goaltending table.
-  • Premier Lacrosse League — public stats API, 2023-2026 seasons + headshots.
+  • Premier Lacrosse League — regular seasons since 2021 and headshots.
+  • MCLA — team stats, scoped roster links and game logs.
 
 Output: public/data.json and public/games.json
 
 Usage:  python3 scripts/fetch-real-data.py [--no-photos]
 """
 import hashlib, html as _html, json, re, sys, time, unicodedata, urllib.request, urllib.error, os
-from datetime import date, timedelta
+from datetime import date
+from collections import Counter
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import player_identity as identity
 import school_stats
+import ingest
+import mcla
+from ingest import SEASON, report
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SEASONS = ["2026", "2025", "2024", "2023", "2022"]
+SEASONS = [str(y) for y in range(SEASON, SEASON - 5, -1)]
 PHOTOS = "--no-photos" not in sys.argv
 
 # --------------------------------------------------------------------------- #
@@ -32,14 +37,26 @@ CACHE_DIR = os.path.join(ROOT, "scripts", ".cache")
 USE_CACHE = "--refresh" not in sys.argv
 
 
-def get(url, headers=None, tries=3, timeout=40):
-    """Fetch with an on-disk cache so rebuilds don't re-hit 30 schools."""
+_mcla_wait = 0.0
+_mcla_paused = False
+_fetched = set()
+
+
+def get(url, headers=None, tries=3, timeout=40, refresh=False):
+    """Share fetched documents across passes in one build."""
+    global _mcla_wait, _mcla_paused
     os.makedirs(CACHE_DIR, exist_ok=True)
     key = hashlib.sha1(url.encode()).hexdigest()[:20]
     path = os.path.join(CACHE_DIR, key + ".txt")
-    if USE_CACHE and os.path.exists(path):
+    club = url.startswith("https://mcla.us/")
+    if ((USE_CACHE and not refresh) or url in _fetched or (club and _mcla_paused)) and os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             return f.read()
+    if club:
+        if _mcla_paused:
+            raise OSError("MCLA rate limit, resume from cache later")
+        time.sleep(max(0, _mcla_wait - time.monotonic()))
+        _mcla_wait = time.monotonic() + 2
     h = {"User-Agent": UA, "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9"}
     if headers:
         h.update(headers)
@@ -49,10 +66,20 @@ def get(url, headers=None, tries=3, timeout=40):
             req = urllib.request.Request(url, headers=h)
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 body = r.read().decode("utf-8", "ignore")
-            with open(path, "w", encoding="utf-8") as f:
+            if not body.strip() or re.search(r"<title>\s*(Just a moment|Access Denied)", body, re.I):
+                raise ValueError("unusable provider response")
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
                 f.write(body)
+            os.replace(path + ".tmp", path)
+            _fetched.add(url)
             return body
         except Exception as e:
+            if club and getattr(e, "code", None) == 429:
+                _mcla_paused = True
+                report("mcla", "rate-limited")
+                if os.path.exists(path):
+                    return Path(path).read_text()
+                raise
             if isinstance(e, urllib.error.HTTPError) and e.code in (403, 404, 410):
                 raise
             last = e
@@ -220,9 +247,12 @@ POS_MAP = {
 POS_NAME = {"A": "Attack", "M": "Midfield", "D": "Defense", "G": "Goalie", "FO": "Faceoff", "LSM": "LSM",
             # box: forward / transition / defense are published, a bare skater is a runner
             "F": "Forward", "T": "Transition", "R": "Runner", "T/D": "Transition"}
-YEAR_TO_CLASS = {"fr.": 2029, "fr": 2029, "so.": 2028, "so": 2028, "jr.": 2027, "jr": 2027,
-                 "sr.": 2026, "sr": 2026, "gr.": 2026, "gr": 2026, "r-fr.": 2029,
-                 "r-so.": 2028, "r-jr.": 2027, "r-sr.": 2026, "5th": 2026}
+YEAR_TO_CLASS = {
+    label+suffix: SEASON + remaining
+    for remaining, labels in enumerate((("sr", "r-sr", "gr", "5th"), ("jr", "r-jr"),
+                                        ("so", "r-so"), ("fr", "r-fr")))
+    for label in labels for suffix in ("", ".")
+}
 
 # --------------------------------------------------------------------------- #
 # Sidearm HTML parsing
@@ -279,6 +309,11 @@ def faceoff_attempts(won, second, rate=None):
         if abs(won / (won + second) - rate) < abs(won / second - rate):
             return won + second
     return second
+
+
+def roster_reference(row):
+    match = re.search(r'href="[^"]*/roster/[\w-]+/([1-9]\d*)[/?#"]', row)
+    return match[1] if match else None
 
 
 def parse_stats_page(html, *, conference=False):
@@ -361,6 +396,8 @@ def parse_stats_page(html, *, conference=False):
             if not row["pts"]:
                 row["pts"] = row["g"] + row["a"]
             key = norm_name(row["name"])
+            if ref := roster_reference(r):
+                row["rosterRef"] = ref
             if key not in out or row["gp"] > out[key]["gp"]:
                 out[key] = row
     return out
@@ -425,53 +462,80 @@ def parse_roster_page(html):
 NCAA_CATS = {"svp": 224, "gaa": 225, "saves": 586}
 
 
+def goalie_category(cid, year, read):
+    base = f"https://www.ncaa.com/stats/lacrosse-men/d1/current/individual/{cid}"
+    page = 1
+    while True:
+        html = read(base + (f"/p{page}" if page > 1 else ""))
+        if not re.search(rf"Through games[^\d]{{1,100}}\d{{1,2}}, {year}\b", html):
+            raise ValueError("unverified NCAA campaign")
+        expected = {224: "Pct.", 225: "GAA", 586: "Per Game"}[cid]
+        rows = re.findall(r"<tr\b[^>]*>(.*?)</tr>", html, re.S)
+        if not rows or cells(rows[0], "th")[:3] != ["Rank", "Name", "Team"] or expected not in cells(rows[0], "th"):
+            raise ValueError("wrong NCAA table")
+        count = 0
+        for tr in rows[1:]:
+            c = [_html.unescape(v) for v in cells(tr)]
+            if not c or not re.fullmatch(r"\d+|[-–—]", c[0]):
+                continue
+            if len(c) != {224: 11, 225: 10, 586: 8}[cid] or not c[1] or not c[2]:
+                raise ValueError("unexpected NCAA row")
+            row = dict(name=title_name(c[1]), team=c[2], gp=int(c[5]))
+            if cid != 586:
+                row.update(min=int(c[6]), ga=int(c[8]))
+            if cid != 225:
+                row["sv"] = int(c[9 if cid == 224 else 6])
+            count += 1
+            yield (norm_name(c[1]), ingest.key(c[2])), row
+        if not count:
+            raise ValueError("empty NCAA category")
+        page += 1
+        if f'href="{base.split(".com")[1]}/p{page}"' not in html:
+            break
+        if page > 20:
+            raise ValueError("unexpected NCAA page count")
+
+
 def fetch_ncaa_goalies():
     rows = {}
     for key, cid in NCAA_CATS.items():
         try:
-            html = get(f"https://www.ncaa.com/stats/lacrosse-men/d1/current/individual/{cid}")
-        except Exception as e:
-            print(f"  ! NCAA {key} failed: {e}")
-            continue
-        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S):
-            c = cells(tr)
-            if len(c) < 8 or not c[0].strip().isdigit():
-                continue
-            name, team = c[1].strip(), c[2].strip()
-            k = (norm_name(name), team.lower())
-            r = rows.setdefault(k, {"name": title_name(name), "team": team, "gp": int(num(c[5]))})
-            if key == "svp":
-                r.update(min_played=int(num(c[6])), ga=int(num(c[8])), sv=int(num(c[9])),
-                         svp=num(c[10].replace(".", "")) if "." in c[10] else num(c[10]))
-            elif key == "gaa":
-                r.update(min_played=int(num(c[6])), ga=int(num(c[8])), gaa=num(c[9]))
-            else:
-                r.update(saves=int(num(c[6])))
-        time.sleep(0.4)
+            category = list(goalie_category(cid, SEASON, get))
+        except (ValueError, OSError) as exc:
+            report("ncaa-goalies", "failed", category=key, year=SEASON)
+            raise RuntimeError(f"NCAA {key}: {exc}") from exc
+        for name, values in category:
+            rows.setdefault(name, {}).update(values)
+        report("ncaa-goalies", "parsed", category=key, year=SEASON, raw=len(category))
     return rows
 
 
-def match_goalies(goalies, players):
-    """Attach NCAA goalie lines to roster players by normalized name."""
+def match_goalies(goalies, players, teams):
+    schools = ingest.d1_teams(teams)
     by_name = {}
     for p in players:
-        by_name.setdefault(norm_name(p["name"]), []).append(p)
+        for line in p["seasons"]:
+            if line["season"] == str(SEASON) and line["leagueId"] == "ncaa-d1" and line["type"] == "regular":
+                by_name.setdefault((norm_name(p["name"]), line["teamId"]), []).append((p, line))
     matched = 0
-    for (nk, team), g in goalies.items():
-        cands = by_name.get(nk, [])
-        if not cands:
+    # The schools publish different first names. GP, saves and minutes agree.
+    aliases = {(2026, "northcarolina", "joshua marcus"): "josh marcus",
+               (2026, "holycross", "john long"): "jr long"}
+    for (name, school), row in goalies.items():
+        name = aliases.get((SEASON, school, name), name)
+        team = schools.get(school)
+        candidates = by_name.get((name, team["id"]), []) if team else []
+        if len(candidates) != 1:
             continue
-        p = cands[0]
-        cur = next((s for s in p["seasons"] if s["season"] == "2026"), None)
-        if not cur:
-            continue
-        cur.update(min=g.get("min_played", 0), ga=g.get("ga", 0), sv=g.get("sv", g.get("saves", 0)), w=0, l=0)
-        if not cur["gp"]:
-            cur["gp"] = g.get("gp", 0)
-        p["position"] = "G"
-        p["positionName"] = "Goalie"
+        player, line = candidates[0]
+        line.update({k: row[k] for k in ("min", "ga", "sv") if k in row})
+        if not line["gp"]:
+            line["gp"] = row["gp"]
+        player.update(position="G", positionName="Goalie")
         matched += 1
+    report("ncaa-goalies", "matched", year=SEASON, accepted=matched, unmatched=len(goalies)-matched)
     return matched
+
 
 # --------------------------------------------------------------------------- #
 # Build college dataset
@@ -508,9 +572,11 @@ def build_college():
             except Exception as e:
                 print(f"  ! {name} stats {season}: {e}")
             time.sleep(0.35)
-        photos, team_logo = {}, None
+        roster, photos, team_logo = {}, {}, None
         try:
             rh = get(school_stats.url(site, "roster", SEASONS[0]))
+            if not school_stats.roster_year(rh, SEASON):
+                raise ValueError("unverified roster season")
             roster = parse_roster_page(rh)
             photos = parse_roster_photos(rh)
             og = re.search(r'property="og:image" content="([^"]+)"', rh)
@@ -566,7 +632,7 @@ def build_college():
                     "ct": row["ct"], "foW": row.get("foW", 0), "foA": row.get("foA", 0),
                     "pen": row.get("pen", 0), "min": 0, "ga": 0, "sv": 0, "w": 0, "l": 0,
                 }
-            if not seasons and pending_goalie:
+            if pending_goalie:
                 # goalie line arrives from NCAA.com; keep the player so it can attach
                 seasons[SEASONS[0]] = {
                     "season": SEASONS[0], "teamId": tid, "leagueId": "ncaa-d1", "type": "regular",
@@ -585,7 +651,7 @@ def build_college():
                 "dob": "",
                 "birthplace": {"city": bio.get("city", ""), "state": bio.get("state", ""), "country": "USA"},
                 "classYear": bio.get("classYear"),
-                "gradYear": bio.get("classYear") or 2026,
+                "gradYear": bio.get("classYear") or SEASON,
                 "highSchool": bio.get("hs", ""),
                 "teamId": tid, "leagueId": "ncaa-d1", "jersey": bio.get("jersey", 0),
                 "status": "Active",
@@ -596,6 +662,8 @@ def build_college():
                 "photoRemote": photos.get(nk),
                 "games": [],
                 "pendingGoalie": pending_goalie,
+                "sourceIdentities": [f"sidearm:{site}:{SEASON}:{s0['rosterRef']}"]
+                                    if s0 and s0.get("rosterRef") else [],
             })
 
         if players_here:
@@ -631,11 +699,14 @@ def fetch_pll_years(years):
         try:
             data = json.loads(get(url, PLL_HEADERS))["data"]["items"]
         except Exception as e:
-            print(f"  ! PLL {year}: {e}")
-            continue
+            report("pll-players", "failed", year=year, phase="regular")
+            raise RuntimeError(f"PLL {year} unavailable") from e
+        report("pll-players", "parsed", year=year, phase="regular", raw=len(data))
         print(f"  + PLL {year}: {len(data)} players")
         for it in data:
             oid = it["officialId"]
+            if not oid:
+                raise ValueError(f"Missing official ID in PLL {year}")
             t = it["team"]
             ts = slugify(t.get("fullName") or t.get("officialId") or "team")
             if ts in ("player-pool", "playerpool"):
@@ -655,7 +726,7 @@ def fetch_pll_years(years):
                 "position": it["position"] if it["position"] in POS_NAME else "M",
                 "positionName": it["positionName"], "hand": "",
                 "heightIn": 0, "weightLb": 0, "dob": "", "birthplace": {"city": "", "state": "", "country": "USA"},
-                "classYear": None, "gradYear": 2026, "highSchool": "",
+                "classYear": None, "gradYear": SEASON, "highSchool": "",
                 "teamId": tid, "leagueId": "pll", "jersey": it.get("jerseyNum", 0),
                 "status": "Active", "commit": None, "draft": None,
                 "rankings": [], "awards": [],
@@ -665,9 +736,6 @@ def fetch_pll_years(years):
                 "photo": it.get("profileUrl", ""),
                 "experience": it.get("experience", 0),
             })
-            # newest season wins for team identity
-            if year == str(max(int(y) for y in years)):
-                p["teamId"] = tid
             st = it.get("stats", {})
             if int(st.get("gamesPlayed", 0)) <= 0:
                 continue
@@ -676,13 +744,13 @@ def fetch_pll_years(years):
             minutes = int(round(ga * 60 / gaa)) if (ga and gaa) else int(round((st.get("tof") or 0) / 60))
             p["seasons"].append({
                 "season": str(year), "teamId": tid, "leagueId": "pll", "type": "regular",
-                "gp": int(st.get("gamesPlayed", 0)), "gs": int(st.get("gamesPlayed", 0)),
+                "gp": int(st.get("gamesPlayed", 0)), "gs": st.get("gamesStarted"),
                 "g": int(st.get("goals", 0)), "a": int(st.get("assists", 0)),
                 "pts": int(st.get("points", 0)), "sh": int(st.get("shots", 0)),
                 "gb": int(st.get("groundBalls", 0)), "to": int(st.get("turnovers", 0)),
                 "ct": int(st.get("causedTurnovers", 0)),
                 "foW": int(st.get("faceoffsWon", 0)), "foA": int(st.get("faceoffs", 0)),
-                "pen": int(st.get("numPenalties", 0)),
+                "pen": st.get("pim"),
                 "min": minutes, "ga": ga, "sv": int(st.get("saves", 0)),
                 "w": int(st.get("goalieWins", 0)), "l": int(st.get("goalieLosses", 0)),
             })
@@ -698,9 +766,6 @@ def fetch_pll_years(years):
 # --------------------------------------------------------------------------- #
 # MCLA — college club lacrosse (mcla.us), full roster stats per team
 # --------------------------------------------------------------------------- #
-MCLA_EL = {"fr": 2029, "fr.": 2029, "so": 2028, "so.": 2028, "jr": 2027, "jr.": 2027,
-           "sr": 2026, "sr.": 2026, "gr": 2026, "gr.": 2026, "5th": 2026}
-
 MCLA_PALETTE = [
     ("#0B3D91", "#C8A951"), ("#7A0019", "#F2A900"), ("#00573F", "#FFFFFF"),
     ("#1D2A57", "#5AC8FA"), ("#6F2C91", "#FFC72C"), ("#8B2332", "#C5B783"),
@@ -740,6 +805,8 @@ def find_col(heads, *names):
 
 def parse_mcla_stats(html, tid):
     """Skater and goalie tables -> list of stat rows."""
+    edition = re.search(r"<title>(\d{4}) Stats", html)
+    offset = int(edition[1]) - SEASON if edition else 0
     rows = []
     for tb in tables(html):
         heads = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", x)).strip()
@@ -764,10 +831,12 @@ def parse_mcla_stats(html, tid):
                 pos_hint = POS_MAP[toks[0].upper().rstrip(".")]
                 name = " ".join(toks[1:])
             el = (c[idx["el"]].lower().strip() if idx["el"] is not None and idx["el"] < len(c) else "")
+            profile = mcla.PROFILE.search(tr)
             row = {
+                "profile": profile[1] if profile else None,
                 "name": title_name(name),
                 "jersey": int(num(c[idx["#"]])) if idx["#"] is not None and idx["#"] < len(c) else 0,
-                "classYear": MCLA_EL.get(el),
+                "classYear": YEAR_TO_CLASS[el] + offset if el in YEAR_TO_CLASS else None,
                 "gp": int(num(c[idx["gp"]])) if idx["gp"] is not None and idx["gp"] < len(c) else 0,
                 "g": int(num(c[idx["g"]])) if idx["g"] is not None and idx["g"] < len(c) else 0,
                 "a": int(num(c[idx["a"]])) if idx["a"] is not None and idx["a"] < len(c) else 0,
@@ -794,7 +863,7 @@ def parse_mcla_stats(html, tid):
     return rows
 
 
-def build_mcla(seasons=("2026", "2025")):
+def build_mcla(seasons=(str(SEASON), str(SEASON-1)), only=None):
     index = get("https://mcla.us/teams")
     teams_list = parse_mcla_teams(index)
     print(f"  MCLA teams listed: {len(teams_list)}")
@@ -803,23 +872,27 @@ def build_mcla(seasons=("2026", "2025")):
         "type": "field", "country": "USA", "tier": 3, "strength": 0.8,
     }]
     teams, players = [], []
-    by_team = {}
     for conf, slug, year in teams_list:
+        if only is not None and slug not in only:
+            continue
         tid = f"t-mcla-{slug}"
         stats = {}
         pretty = slug.replace("-", " ").title()
         for season in seasons:
             try:
                 h = get(f"https://mcla.us/teams/{slug}/{season}/stats")
+                if f"<title>{season} Stats |" not in h:
+                    raise ValueError("wrong MCLA season")
                 rows = parse_mcla_stats(h, tid)
+                report("mcla-stats", "parsed" if rows else "empty", team=slug, year=season, raw=len(rows))
                 if rows:
                     stats[season] = rows
                 m = re.search(r"<title>\d{4} Stats \| ([^|<]+)\|", h)
                 if m:
                     pretty = m.group(1).strip()
-            except Exception:
-                pass
-            time.sleep(0.15)
+            except (OSError, ValueError) as exc:
+                report("mcla-stats", "failed", team=slug, year=season, reason=str(exc))
+                print(f"  ! MCLA {slug} {season}: {exc}")
         if not stats:
             continue
         team = {
@@ -829,11 +902,15 @@ def build_mcla(seasons=("2026", "2025")):
             "conference": conf, "colors": list(mcla_colors(pretty)),
         }
         teams.append(team)
-        # merge seasons by player name
+        # Merge seasons only for unique names inside the same club.
         merged = {}
         for season, rows in stats.items():
+            names = Counter(norm_name(row["name"]) for row in rows)
             for row in rows:
                 key = norm_name(row["name"])
+                if names[key] != 1:
+                    report("mcla-stats", "ambiguous", team=slug, year=season)
+                    continue
                 p = merged.setdefault(key, {
                     "name": row["name"], "jersey": row["jersey"], "classYear": row["classYear"],
                     "position": row["position"], "seasons": [],
@@ -844,13 +921,15 @@ def build_mcla(seasons=("2026", "2025")):
                     p["position"] = "G"
                 p["seasons"].append({
                     "season": season, "teamId": tid, "leagueId": "mcla", "type": "regular",
-                    "gp": row["gp"], "gs": row["gp"] if row["position"] == "G" else row["gp"],
+                    "gp": row["gp"], "gs": None,
                     "g": row["g"], "a": row["a"], "pts": row["pts"], "sh": row["sh"],
                     "gb": row["gb"], "to": row["to"], "ct": row["ct"],
                     "foW": row["foW"], "foA": row["foA"], "pen": row["pen"],
                     "min": row["min"], "ga": row["ga"], "sv": row["sv"], "w": 0, "l": 0,
                 })
         for key, p in merged.items():
+            if not any(s["gp"] for s in p["seasons"]):
+                continue
             pos = p["position"]
             pid = f"p-mcla-{slugify(p['name'])}-{slug[:10]}"
             players.append({
@@ -861,7 +940,7 @@ def build_mcla(seasons=("2026", "2025")):
                     pos, POS_NAME.get(pos, "Field player")),
                 "hand": "", "heightIn": 0, "weightLb": 0, "dob": "",
                 "birthplace": {"city": "", "state": "", "country": "USA"},
-                "classYear": p["classYear"], "gradYear": p["classYear"] or 2026,
+                "classYear": p["classYear"], "gradYear": p["classYear"] or SEASON,
                 "highSchool": "", "teamId": tid, "leagueId": "mcla",
                 "jersey": p["jersey"], "status": "Active",
                 "commit": None, "draft": None, "rankings": [], "awards": [],
@@ -876,7 +955,7 @@ def build_mcla(seasons=("2026", "2025")):
 
 
 # --------------------------------------------------------------------------- #
-# Canadian box lacrosse pyramid (stats.netfrontsports.com)
+# Canadian box lacrosse pyramid (netfrontsports.com/lacrosse)
 # Jr A / Jr B / Jr B tiers / Jr C / Senior A / Senior B / NLL — server-rendered
 # --------------------------------------------------------------------------- #
 NETFRONT_LEAGUES = [
@@ -899,239 +978,10 @@ NETFRONT_LEAGUES = [
     ("ojcll", "Ontario Junior C Lacrosse League", "OJCL", "Junior C", 3),
 ]
 
-NETFRONT_MIN_SEASON = 2021
-NETFRONT_BASE = "https://stats.netfrontsports.com"
-
 LEVEL_STRENGTH = {
     "Professional": 1.2, "Senior A": 1.05, "Senior B": 0.92,
     "Junior A": 0.9, "Junior B": 0.8, "Junior C": 0.7,
 }
-
-
-def parse_netfront_team(html):
-    """-> (skater rows, goalie rows, career lines) from a NetFront team page.
-
-    Team pages carry one season of detail plus a career aggregate per player
-    (the league's own total across every season it has on record)."""
-    skaters, goalies = [], []
-    career = {}
-    for tb in tables(html):
-        heads = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", x)).strip()
-                 for x in re.findall(r"<th[^>]*>(.*?)</th>", tb, re.S)]
-        low = [h.lower() for h in heads]
-        if "seasons" in low:
-            # career aggregate table: Rank, Player, Seasons, GP, G, A, PTS, PIM
-            c_idx = {
-                "name": find_col(heads, "player", "goalie"),
-                "seasons": find_col(heads, "seasons"),
-                "gp": find_col(heads, "gp"), "g": find_col(heads, "g"),
-                "a": find_col(heads, "a"), "pts": find_col(heads, "pts"),
-                "pim": find_col(heads, "pim"), "w": find_col(heads, "w"),
-                "l": find_col(heads, "l"),
-            }
-            is_goal_c = "goalie" in low
-            for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", tb, re.S):
-                c = cells(tr)
-                if c_idx["name"] is None or c_idx["name"] >= len(c):
-                    continue
-                nm = c[c_idx["name"]].strip()
-                if not nm:
-                    continue
-                get = lambda k: int(num(c[c_idx[k]])) if c_idx[k] is not None and c_idx[k] < len(c) else 0
-                career[(norm_name(nm), "G" if is_goal_c else "F")] = {
-                    "gp": get("gp"), "g": get("g"), "a": get("a"), "pts": get("pts"),
-                    "pen": get("pim"), "seasons": get("seasons"),
-                    "w": get("w"), "l": get("l"),
-                }
-            continue
-        if not ("season" in low and "phase" in low):
-            continue
-        is_goal = "goalie" in low
-        idx = {
-            "season": find_col(heads, "season"), "phase": find_col(heads, "phase"),
-            "name": find_col(heads, "player", "goalie"),
-            "gp": find_col(heads, "gp"), "g": find_col(heads, "g"), "a": find_col(heads, "a"),
-            "pts": find_col(heads, "pts"), "pim": find_col(heads, "pim"),
-            "w": find_col(heads, "w"), "l": find_col(heads, "l"),
-            "gaa": find_col(heads, "gaa"), "svp": find_col(heads, "sv%", "sv pct"),
-            "so": find_col(heads, "so"),
-        }
-        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", tb, re.S):
-            c = cells(tr)
-            if idx["name"] is None or idx["name"] >= len(c):
-                continue
-            name = c[idx["name"]].strip()
-            if not name or norm_name(name) in DENY_NAMES:
-                continue
-            try:
-                season = int(str(c[idx["season"]]).strip()[:4])
-            except Exception:
-                continue
-            if season < NETFRONT_MIN_SEASON:
-                continue
-            if "post" in c[idx["phase"]].lower() or "playoff" in c[idx["phase"]].lower():
-                continue
-            row = {"season": str(season), "name": smart_case(title_name(name)),
-                   "gp": int(num(c[idx["gp"]])) if idx["gp"] is not None and idx["gp"] < len(c) else 0}
-            if is_goal:
-                row.update(
-                    w=int(num(c[idx["w"]])) if idx["w"] is not None and idx["w"] < len(c) else 0,
-                    l=int(num(c[idx["l"]])) if idx["l"] is not None and idx["l"] < len(c) else 0,
-                    gaa=num(c[idx["gaa"]]) if idx["gaa"] is not None and idx["gaa"] < len(c) else 0,
-                    svp=(num(c[idx["svp"]]) / 100 if idx["svp"] is not None and idx["svp"] < len(c) and num(c[idx["svp"]]) > 1
-                         else (num(c[idx["svp"]]) if idx["svp"] is not None and idx["svp"] < len(c) else 0)),
-                )
-                goalies.append(row)
-            else:
-                row.update(
-                    g=int(num(c[idx["g"]])) if idx["g"] is not None and idx["g"] < len(c) else 0,
-                    a=int(num(c[idx["a"]])) if idx["a"] is not None and idx["a"] < len(c) else 0,
-                    pts=int(num(c[idx["pts"]])) if idx["pts"] is not None and idx["pts"] < len(c) else 0,
-                    pim=int(num(c[idx["pim"]])) if idx["pim"] is not None and idx["pim"] < len(c) else 0,
-                )
-                row["pts"] = row["pts"] or row["g"] + row["a"]
-                skaters.append(row)
-    return skaters, goalies, career
-
-
-def build_netfront():
-    leagues, teams, players = [], [], []
-    for slug, name, short, level, tier in NETFRONT_LEAGUES:
-        lid = f"nf-{slug}"
-        try:
-            h = get(f"{NETFRONT_BASE}/league/{slug}/")
-        except Exception as e:
-            print(f"  ! {short}: league page {e}")
-            continue
-        # NetFront moved its team pages from stats.netfrontsports.com/team/<slug>
-        # to netfrontsports.com/lacrosse/team/<slug>?season=<id>; league pages now
-        # link the new host, and the old one 301s to it. Accept either form, and
-        # de-duplicate per club because the page links each club from several
-        # nav blocks (65 links -> 40 NLL clubs).
-        team_links, seen_clubs = [], set()
-        for link in re.findall(r'href="(https?://(?:stats\.)?netfrontsports\.com/(?:lacrosse/)?team/[^"]+)"', h):
-            club = link.split("?")[0].rstrip("/").split("/")[-1]
-            if club and club not in seen_clubs:
-                seen_clubs.add(club)
-                team_links.append(link)
-        if not team_links:
-            print(f"  x {short}: no teams")
-            continue
-        leagues.append({
-            "id": lid, "name": name, "short": short, "level": level, "type": "box",
-            "country": "CAN" if slug != "nll" else "USA/CAN", "tier": tier,
-            "strength": LEVEL_STRENGTH.get(level, 0.8),
-        })
-        n_players = 0
-        league_players = {}   # (normalized name, role, club) -> player
-        for link in team_links:
-            tslug = link.split("?")[0].rstrip("/").split("/")[-1]
-            tid = f"t-{tslug}"
-            try:
-                th = get(link)
-            except Exception:
-                continue
-            skaters, goalies, career = [], [], {}
-            # A team page renders ONE season+phase at a time and offers the rest in
-            # `<select name="season">` ("2025-26 · Regular · National Lacrosse
-            # League"). The league page links the club's playoffs, so walk every
-            # "Regular" option; parsing only the linked page yields 0 skaters.
-            base = link.split("?")[0]
-            pages = [th]
-            for sid, label in re.findall(r'<option value="(\d+)"[^>]*>([^<]*)</option>', th):
-                if "regular" not in label.lower():
-                    continue
-                if int(str(sid)) and f"season={sid}" in link:
-                    continue
-                try:
-                    pages.append(get(f"{base}?season={sid}"))
-                except Exception:
-                    continue
-            seen_rows = set()
-            for page_html in pages:
-                sk, gl, car = parse_netfront_team(page_html)
-                for pos, rows in (("F", sk), ("G", gl)):
-                    for row in rows:
-                        key = (norm_name(row["name"]), row["season"], pos)
-                        if key in seen_rows:
-                            continue
-                        seen_rows.add(key)
-                        (goalies if pos == "G" else skaters).append(row)
-                for key, val in car.items():
-                    if key not in career or val["gp"] >= career[key]["gp"]:
-                        career[key] = val
-            if not skaters and not goalies:
-                continue
-            m = re.search(r"<title>([^<|]+)", th)
-            pretty = (m.group(1).strip() if m else tslug.replace("-", " ").title())
-            pretty = re.sub(r"\s+Lacrosse Stats.*$", "", pretty).strip()
-            # new titles carry the league in brackets: "Halifax Thunderbirds (NLL)"
-            pretty = re.sub(rf"\s*\({re.escape(short)}\)$", "", pretty).strip()
-            teams.append({
-                "id": tid, "name": pretty, "shortName": pretty, "slug": tslug,
-                "leagueId": lid, "city": "", "cityName": "", "region": "",
-                "conference": name, "colors": list(mcla_colors(pretty)),
-            })
-            merged = {}
-            for row in skaters:
-                p = merged.setdefault((norm_name(row["name"]), "R"), {"name": row["name"], "position": "R", "seasons": []})
-                p["seasons"].append({
-                    "season": row["season"], "teamId": tid, "leagueId": lid, "type": "regular",
-                    "gp": row["gp"], "gs": None, "g": row["g"], "a": row["a"], "pts": row["pts"],
-                    "sh": None, "gb": None, "to": None, "ct": None, "foW": None, "foA": None, "pen": row["pim"],
-                    "min": 0, "ga": 0, "sv": 0, "w": 0, "l": 0,
-                })
-            for row in goalies:
-                p = merged.setdefault((norm_name(row["name"]), "G"), {"name": row["name"], "position": "G", "seasons": []})
-                p["position"] = "G"
-                p["seasons"].append({
-                    "season": row["season"], "teamId": tid, "leagueId": lid, "type": "regular",
-                    "gp": row["gp"], "gs": None, "g": 0, "a": 0, "pts": 0,
-                    "sh": None, "gb": None, "to": None, "ct": None, "foW": None, "foA": None, "pen": 0,
-                    "min": 0, "ga": 0, "sv": 0, "w": row["w"], "l": row["l"],
-                    "gaa": row["gaa"] or None, "svp": row["svp"] or None,
-                })
-            # Club is part of the source key. Cross-club identity needs evidence.
-            for key, p in merged.items():
-                rec = league_players.setdefault(
-                    (*key, tid), {"name": p["name"], "position": p["position"], "seasons": [], "team_gp": {}, "career": None}
-                )
-                rec["seasons"].extend(p["seasons"])
-                if p["position"] == "G":
-                    rec["position"] = "G"
-                for s in p["seasons"]:
-                    rec["team_gp"][s["teamId"]] = rec["team_gp"].get(s["teamId"], 0) + s["gp"]
-                cl = career.get(key)
-                if cl and (rec["career"] is None or cl["gp"] >= rec["career"]["gp"]):
-                    rec["career"] = cl
-
-        for (nm, pos, club), p in league_players.items():
-            if not p["team_gp"]:
-                continue
-            tid = max(p["team_gp"], key=lambda t: p["team_gp"][t])
-            players.append({
-                "id": f"p-nf-{slug}-{slugify(p['name'])}",
-                "slug": slugify(p["name"]), "firstName": p["name"].split(" ")[0],
-                "lastName": " ".join(p["name"].split(" ")[1:]), "name": p["name"],
-                "position": p["position"],
-                "positionName": POS_NAME.get(p["position"], "Runner"),
-                "hand": "", "heightIn": 0, "weightLb": 0, "dob": "",
-                "birthplace": {"city": "", "state": "", "country": "CAN"},
-                "classYear": None, "gradYear": 2026, "highSchool": "",
-                "teamId": tid, "leagueId": lid, "jersey": 0, "status": "Active",
-                "commit": None, "draft": None, "rankings": [], "awards": [],
-                "scouting": {"report": "", "author": "", "date": "", "grades": {}},
-                "bio": "", "strengths": [],
-                "seasons": sorted(p["seasons"], key=lambda s: s["season"]),
-                "careerLine": p["career"],
-                "games": [],
-            })
-            n_players += 1
-        print(f"  + {short:14s} {len(team_links):3d} teams, {n_players:5d} players")
-    return leagues, teams, players
-
-
-
 
 
 # --------------------------------------------------------------------------- #
@@ -1155,6 +1005,8 @@ def save_image(data, rel_path, size=(224, 224), bias=0.3):
         im = Image.open(_io.BytesIO(data)).convert("RGBA")
         w, h = im.size
         side = min(w, h)
+        if side < 64:
+            return False
         left = (w - side) // 2
         top = int((h - side) * bias)          # bias upward — faces sit high in portraits
         im = im.crop((left, top, left + side, top + side))
@@ -1196,7 +1048,7 @@ def parse_roster_photos(html):
 BOX_GAMES_PER_PLAYER = 24
 
 
-def parse_boxscore(html, roster, label=""):
+def parse_boxscore(html, roster, label="", references=None):
     """One box score -> (game meta, {player_key: line}) for the side whose names match us.
 
     The same page carries both teams; we pick the player table with the most name
@@ -1212,6 +1064,10 @@ def parse_boxscore(html, roster, label=""):
         date_iso = f"{yy}-{mm.zfill(2)}-{dd.zfill(2)}"
     except Exception:
         return None, {}
+
+    def row_key(tr, name):
+        ref = roster_reference(tr)
+        return (references or {}).get(ref, norm_name(name))
 
     skaters, goalies, totals = [], [], {}
     for tb in tables(html):
@@ -1240,7 +1096,7 @@ def parse_boxscore(html, roster, label=""):
             name = title_name(c[i_name])
             if not name or name.lower() in ("player", "totals"):
                 continue
-            key = norm_name(name)
+            key = row_key(tr, name)
             line = {
                 "g": int(num(c[find_col(heads, "g")])) if find_col(heads, "g") is not None else 0,
                 "a": int(num(c[find_col(heads, "a")])) if find_col(heads, "a") is not None else 0,
@@ -1259,7 +1115,7 @@ def parse_boxscore(html, roster, label=""):
             rows.append((key, line))
         if best is None or hits > best[0]:
             best = (hits, rows)
-    if not best:
+    if not best or not best[0]:
         return None, {}
 
     lines = {k: v for k, v in best[1]}
@@ -1271,7 +1127,7 @@ def parse_boxscore(html, roster, label=""):
             c = cells(tr)
             if i_name is None or i_name >= len(c):
                 continue
-            key = norm_name(title_name(c[i_name]))
+            key = row_key(tr, title_name(c[i_name]))
             if key not in roster:
                 continue
             line = lines.setdefault(key, {"g": 0, "a": 0, "gb": 0, "ct": 0, "foW": 0, "foA": 0})
@@ -1294,9 +1150,11 @@ def build_boxscores(teams, players):
     tid_by_domain = {dom: f"t-{slugify(name)}" for name, dom, *_ in SCHOOLS}
     rosters = {}
     for p in players:
-        if p["leagueId"] != "ncaa-d1":
+        if not any(r["leagueId"] == "ncaa-d1" and r["season"] == str(SEASON) for r in p["seasons"]):
             continue
-        rosters.setdefault(p["teamId"], {})[norm_name(p["name"])] = p
+        roster = rosters.setdefault(p["teamId"], {})
+        name = norm_name(p["name"])
+        roster[name] = p if name not in roster else None
 
     seen = set()
     games_added, matched = 0, 0
@@ -1309,6 +1167,11 @@ def build_boxscores(teams, players):
         except Exception:
             continue
         links = sorted(set(re.findall(r'href="([^"]*/boxscore/\d+)"', sch)))
+        roster = rosters.get(tid, {})
+        short = name.split()[0]
+        prefix = f"sidearm:{dom}:{SEASON}:"
+        refs = {ref[len(prefix):]: key for key, p in roster.items() if p
+                for ref in p.get("sourceIdentities", []) if ref.startswith(prefix)}
         for link in links:
             url = link if link.startswith("http") else f"https://{dom}{link}"
             key = f"{tid}|{url}"
@@ -1319,10 +1182,8 @@ def build_boxscores(teams, players):
                 html = get(url)
             except Exception:
                 continue
-            roster = rosters.get(tid, {})
-            short = name.split()[0]
-            meta, lines = parse_boxscore(html, roster, short)
-            if meta:
+            meta, lines = parse_boxscore(html, roster, short, refs)
+            if meta and meta["date"].startswith(str(SEASON)):
                 for nk, line in lines.items():
                     p = roster.get(nk)
                     if not p:
@@ -1352,11 +1213,6 @@ def build_boxscores(teams, players):
 # --------------------------------------------------------------------------- #
 # Standings and support staff
 # --------------------------------------------------------------------------- #
-ESPN_LACROSSE = "https://site.api.espn.com/apis/site/v2/sports/lacrosse/mens-college-lacrosse/scoreboard?dates="
-D1_SEASON_START = date(2026, 2, 1)
-D1_SEASON_END = date(2026, 5, 31)
-
-
 def norm_team(raw):
     return re.sub(r"[^a-z0-9]", "", (raw or "").lower())
 
@@ -1370,7 +1226,7 @@ def standings_pll(teams):
     """PLL publishes a full standings payload behind the stats API."""
     by_slug = {t["slug"].replace("pll-", ""): t["id"] for t in teams if t["leagueId"] == "pll"}
     rows = {}
-    for year in ("2026",):
+    for year in (SEASON,):
         url = (f"https://stats.premierlacrosseleague.com/api/v4/standings"
                f"?year={year}&seasonSegment=regular")
         try:
@@ -1480,62 +1336,29 @@ def standings_mcla(teams):
     return rows
 
 
-def standings_d1(teams):
-    """D1 publishes no table we can read, so the record comes from results.
-
-    ESPN's scoreboard carries every final for the season; a team's record is the
-    tally of those games. Games missing from ESPN mean an incomplete record, which
-    is stated in the UI rather than hidden."""
-    by_name = {norm_team(t["name"]): t["id"] for t in teams if t["leagueId"] == "ncaa-d1"}
-    rows, unmatched, games = {}, set(), []
-    day = D1_SEASON_START
-    while day <= D1_SEASON_END:
-        try:
-            raw = get(ESPN_LACROSSE + day.strftime("%Y%m%d"))
-            payload = json.loads(raw) if raw.strip().startswith("{") else {}
-        except Exception:
-            day += timedelta(days=1)
-            continue
-        for ev in payload.get("events", []):
-            comp = (ev.get("competitions") or [{}])[0]
-            if comp.get("status", {}).get("type", {}).get("name") != "STATUS_FINAL":
+def standings_d1(teams, games=None):
+    if games is None:
+        games = json.loads((ingest.PUBLIC / "history-results.json").read_text())[str(SEASON)]
+    index = ingest.d1_teams(teams)
+    rows, unmatched, results = {}, set(), []
+    for game in games:
+        pair = []
+        for side, gf, ga in (("home", game["hs"], game["as"]), ("away", game["as"], game["hs"])):
+            name = game[side]
+            team = ingest.espn_team(index, game, side)
+            tid = team["id"] if team else "x-" + ingest.key(name)
+            pair.append(tid)
+            if not team:
+                unmatched.add(name)
                 continue
-            cs = comp.get("competitors") or []
-            if len(cs) != 2:
-                continue
-            g_date = (ev.get("date") or "")[:10]
-            pair = []
-            for me, opp in ((cs[0], cs[1]), (cs[1], cs[0])):
-                name = me.get("team", {}).get("displayName", "")
-                tid = by_name.get(norm_team(name))
-                if not tid:
-                    # opponents outside our roster set still need a rating, or the
-                    # Elo graph is missing most of its edges
-                    unmatched.add(name)
-                    tid = "x-" + norm_team(name)
-                try:
-                    pair.append((tid, int(me.get("score", 0)), int(opp.get("score", 0)), g_date))
-                except Exception:
-                    continue
-                if tid.startswith("x-"):
-                    continue
-                row = rows.setdefault(tid, {"teamId": tid, "w": 0, "l": 0, "t": 0,
-                                            "gf": 0, "ga": 0, "confW": None, "confL": None,
-                                            "group": "Division I"})
-                try:
-                    row["gf"] += int(me.get("score", 0))
-                    row["ga"] += int(opp.get("score", 0))
-                except Exception:
-                    pass
-                if me.get("winner"):
-                    row["w"] += 1
-                else:
-                    row["l"] += 1
-            if len(pair) == 2:
-                games.append((g_date, pair[0][0], pair[1][0], pair[0][1], pair[1][1]))
-        day += timedelta(days=1)
-    print(f"  + D1: {len(rows)} teams from results ({len(unmatched)} ESPN names unmatched, {len(games)} games)")
-    rows["__games__"] = games
+            row = rows.setdefault(tid, dict(teamId=tid, w=0, l=0, t=0, gf=0, ga=0,
+                                             confW=None, confL=None, group="Division I"))
+            row["gf"] += gf
+            row["ga"] += ga
+            row["w" if gf > ga else "l" if gf < ga else "t"] += 1
+        results.append((game["date"], *pair, game["hs"], game["as"]))
+    report("espn-standings", "parsed", year=SEASON, unmatched=sorted(unmatched), accepted=len(results))
+    rows["__games__"] = results
     return rows
 
 
@@ -1615,7 +1438,7 @@ def staff_mcla(teams):
             continue
         slug = t["slug"].replace("mcla-", "")
         try:
-            h = get(f"https://mcla.us/teams/{slug}/2026")
+            h = get(f"https://mcla.us/teams/{slug}/{SEASON}/schedule")
         except Exception:
             continue
         pairs = re.findall(r'<p class="label">([^<]+)</p>\s*<p class="value">([^<]*)</p>', h)
@@ -1628,10 +1451,10 @@ def staff_mcla(teams):
     return found
 
 
-def attach_standings(leagues, teams):
+def attach_standings(leagues, teams, games=None):
     by_id = {t["id"]: t for t in teams}
     collected = {}
-    d1_rows = standings_d1(teams)
+    d1_rows = standings_d1(teams, games)
     d1_games = d1_rows.pop("__games__", [])
     collected.update(d1_rows)
     collected.update(standings_mcla(teams))
@@ -1772,67 +1595,11 @@ def materialise_assets(teams, players):
         if not remote:
             continue
         fname = re.sub(r"[^a-z0-9-]", "", p["id"].lower())
-        if grab(remote, f"players/ncaa/{fname}.webp", (224, 224)):
-            p["photo"] = f"players/ncaa/{fname}.webp"
+        folder = "mcla" if p["leagueId"] == "mcla" else "ncaa"
+        if grab(remote, f"players/{folder}/{fname}.webp", (224, 224)):
+            p["photo"] = f"players/{folder}/{fname}.webp"
             photos += 1
     print(f"  + logos: {logos} teams · headshots: {photos} players")
-
-
-
-def attach_poll(leagues, teams):
-    """Merge the polls scraped by scripts/fetch-rankings.py (browser-rendered)."""
-    path = os.path.join(ROOT, "public", "rankings.json")
-    if not os.path.exists(path):
-        return
-    try:
-        payload = json.load(open(path))
-    except Exception as e:
-        print(f"  ! poll: {e}")
-        return
-    polls = payload.get("polls") or []
-    if not polls:
-        return
-    by_key = {norm_team(t["name"]): t for t in teams if t["leagueId"] == "ncaa-d1"}
-
-    # movement: compare each poll with the previous snapshot in rankings-history.json
-    previous = {}
-    hist_path = os.path.join(ROOT, "public", "rankings-history.json")
-    try:
-        history = json.load(open(hist_path)) if os.path.exists(hist_path) else []
-    except Exception:
-        history = []
-    for poll in polls:
-        earlier = [h for h in history if h.get("key") == poll["key"] and h.get("fetched", "") < poll.get("fetched", "")]
-        if earlier:
-            latest = max(earlier, key=lambda h: h.get("fetched", ""))
-            previous[poll["key"]] = {
-                norm_team(r.get("team", "")): r.get("rank") for r in latest.get("rows", [])
-            }
-
-    out = []
-    for poll in polls:
-        rows, matched = [], 0
-        for r in poll.get("rows", []):
-            key = norm_team(r.get("team", ""))
-            team = by_key.get(key) or next((t for k, t in by_key.items() if k.startswith(key)), None)
-            if team:
-                team.setdefault("pollRanks", {})[poll["key"]] = r["rank"]
-                matched += 1
-            prev_rank = previous.get(poll["key"], {}).get(key)
-            rows.append({
-                "rank": r["rank"], "name": r.get("team", ""), "record": r.get("record", ""),
-                "extra": r.get("extra", ""), "teamId": team["id"] if team else None,
-                "prev": prev_rank,
-            })
-        out.append({
-            "key": poll["key"], "source": poll.get("source", poll["key"]),
-            "fetched": poll.get("fetched", ""), "rows": rows,
-        })
-        moves = sum(1 for r in rows if r.get("prev") not in (None, r["rank"]))
-        print(f"  + poll {poll['key']}: {len(rows)} ranked ({matched} matched, {moves} moved)")
-    league = next((l for l in leagues if l["id"] == "ncaa-d1"), None)
-    if league:
-        league["polls"] = out
 
 
 
@@ -1863,11 +1630,11 @@ def _wiki_tables(html):
 
 def build_history(teams):
     """Champions by year, titles by program, and Tewaaraton winners."""
-    by_name = {norm_team(t["name"]): t["id"] for t in teams if t["leagueId"] == "ncaa-d1"}
+    by_name = ingest.d1_teams(teams)
 
     def team_id(name):
-        key = norm_team(name)
-        return by_name.get(key) or next((tid for k, tid in by_name.items() if k.startswith(key)), None)
+        team = by_name.get(ingest.key(name))
+        return team["id"] if team else None
 
     history = {"champions": [], "programs": [], "tewaaraton": [], "sources": []}
 
@@ -1889,13 +1656,17 @@ def build_history(teams):
                 program = cells[0].replace("\u00a0", " ").strip()
                 if not program or program.lower() == "team":
                     continue
-                years = [int(y) for y in re.findall(r"\b(19\d{2}|20\d{2})\b", cells[i_years])]
+                # Includes pre-NCAA shared titles. Syracuse's 1990 title was vacated.
+                years = [int(y) for y in re.findall(r"\b((?:18|19|20)\d{2})\b", cells[i_years])
+                         if int(y) <= SEASON and not (program == "Syracuse" and y == "1990")]
+                if int(cells[1]) != len(years):
+                    raise ValueError(f"Unreconciled championship total for {program}")
                 history["programs"].append({
                     "team": program, "titles": int(cells[1]), "years": years,
                     "teamId": team_id(program),
                 })
                 for y in years:
-                    year_winner.setdefault(y, program)
+                    year_winner.setdefault(y, set()).add(program)
         # the page carries both an all-time table and an NCAA-only table; keep the
         # fuller total per program so the list doesn't list Syracuse twice
         best = {}
@@ -1907,10 +1678,12 @@ def build_history(teams):
 
         history["champions"] = [
             {"year": y, "team": w, "teamId": team_id(w)}
-            for y, w in sorted(year_winner.items(), reverse=True)
+            for y, names in sorted(year_winner.items(), reverse=True)
+            for w in [" / ".join(sorted(names))]
         ]
         print(f"  + champions: {len(history['champions'])} seasons, {len(history['programs'])} programs")
     except Exception as e:
+        history.update(champions=[], programs=[])
         print(f"  ! champions: {e}")
 
     # --- Tewaaraton winners
@@ -1927,6 +1700,8 @@ def build_history(teams):
             i_pos = next((i for i, h in enumerate(low) if h.strip() == "position"), None)
             for cells in rows:
                 if len(cells) <= max(i_year, i_winner) or not re.fullmatch(r"\d{4}", cells[i_year] or ""):
+                    continue
+                if int(cells[i_year]) > SEASON:
                     continue
                 school = cells[i_school] if i_school is not None and i_school < len(cells) else ""
                 pos = cells[i_pos] if i_pos is not None and i_pos < len(cells) else ""
@@ -2430,7 +2205,7 @@ def main():
 
     print("Goalie lines (NCAA.com)…")
     goalies = fetch_ncaa_goalies()
-    matched = match_goalies(goalies, players)
+    matched = match_goalies(goalies, players, teams)
     print(f"  + goalies matched: {matched} of {len(goalies)}")
 
     print("MCLA…")
@@ -2439,14 +2214,14 @@ def main():
     teams.extend(mcla_teams)
     players.extend(mcla_players)
 
-    print("Box lacrosse pyramid (NetFront)…")
-    nf_leagues, nf_teams, nf_players = build_netfront()
-    leagues.extend(nf_leagues)
-    teams.extend(nf_teams)
-    players.extend(nf_players)
+    # The sitemap importer supplies team, season and phase data after this pass.
+    leagues.extend(dict(id="nf-" + slug, name=name, short=short, level=level, type="box",
+                        country="USA/CAN" if slug == "nll" else "CAN", tier=tier,
+                        strength=LEVEL_STRENGTH.get(level, .8))
+                   for slug, name, short, level, tier in NETFRONT_LEAGUES)
 
     print("PLL…")
-    pll_teams, pll_players = fetch_pll_years([2021, 2022, 2023, 2024, 2025, 2026])
+    pll_teams, pll_players = fetch_pll_years(range(2021, SEASON+1))
     if pll_players and PHOTOS:
         download_photos(pll_players)
     leagues.append({
@@ -2470,6 +2245,8 @@ def main():
             city, _, region = t["city"].partition(",")
             t["cityName"], t["region"] = city.strip(), region.strip()
 
+    enriched = mcla.enrich(players, teams, get, parse_mcla_stats, photos=PHOTOS)
+    print(f"MCLA enrichment: {dict(enriched)}")
     print("Game logs…")
     build_boxscores(teams, players)
 
@@ -2484,17 +2261,18 @@ def main():
     except Exception as e:
         print(f"  ! all-americans: {e}")
 
+    previous = ingest.PUBLIC / "data.json"
+    old_history = json.loads(previous.read_text()).get("history", {}) if previous.exists() else {}
+    ingest.preserve_history(dataset_history, old_history, AA_PDFS)
+
     print("Standings…")
     attach_standings(leagues, teams)
-
-    print("Poll rankings…")
-    attach_poll(leagues, teams)
 
     print("Support staff…")
     staff_sidearm(teams)
     staff_mcla(teams)
 
-    used_teams = {p["teamId"] for p in players}
+    used_teams = {s["teamId"] for p in players for s in p["seasons"]}
     teams = [t for t in teams if t["id"] in used_teams]
     teams.sort(key=lambda t: (t["leagueId"], t["name"]))
     players.sort(key=lambda p: (p["leagueId"], p["name"]))
@@ -2516,7 +2294,15 @@ def main():
         seen[slug] = 1
         p["slug"] = slug
 
-    materialise_assets(teams, players)
+    if PHOTOS:
+        materialise_assets(teams, players)
+    else:
+        for team in teams:
+            team.pop("logoRemote", None)
+        for player in players:
+            player.pop("photoRemote", None)
+            if str(player.get("photo", "")).startswith("http"):
+                player.pop("photo")
 
     for t in teams:
         strip_keys(t, ("city", "cityName", "region", "logo", "staff", "elo", "sos"))
@@ -2535,13 +2321,13 @@ def main():
             "generated": date.today().isoformat(),
             "separatePhases": True,
             "dataset": "Real data — NCAA Division I, MCLA, PLL, and the Canadian box pyramid (Jr A to Sr A, NLL)",
-            "season": "2026",
+            "season": str(SEASON),
             "sources": [
                 "NCAA.com individual statistics (goaltending)",
                 "School athletics cumulative statistics and rosters (Sidearm)",
                 "Premier Lacrosse League stats API",
-                "MCLA team statistics (mcla.us)",
-                "Canadian box leagues incl. Jr A/B/C, Senior A/B and the NLL (stats.netfrontsports.com)",
+                "MCLA statistics, rosters and game logs (mcla.us)",
+                "Canadian box leagues incl. Jr A/B/C, Senior A/B and the NLL (netfrontsports.com/lacrosse)",
             ],
         },
         "leagues": leagues,
@@ -2583,7 +2369,6 @@ def main():
     gsize = os.path.getsize(games_out) / 1024
     print(f"\nwrote {out}: {len(players)} players, {len(teams)} teams, {len(leagues)} leagues, {size:.0f} KB")
     print(f"wrote {games_out}: {len(games_blob)} players with game logs, {gsize:.0f} KB")
-    from collections import Counter
     print("by league:", Counter(p["leagueId"] for p in players))
     print("seasons:", sum(len(p["seasons"]) for p in players))
 
