@@ -8,7 +8,10 @@ import re
 import tempfile
 import time
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
+
+import box_mapping
 
 from gamesheet import GameSheet, name_key
 from ingest import SEASON
@@ -18,18 +21,6 @@ nf = importlib.import_module("fetch-netfront-db")
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 5000
 PHASES = {"regular_season": "regular", "playoff": "playoffs"}
-
-
-def clubs():
-    with (ROOT / "data" / f"gamesheet-teams-{SEASON}.csv").open() as source:
-        teams = list(csv.DictReader(source))
-    for field in ("gsTeamId", "netfrontSlug", "teamId"):
-        keys = [t[field] for t in teams if t[field]]
-        if len(keys) != len(set(keys)):
-            raise ValueError(f"Duplicate {field} in GameSheet mapping")
-    if not teams or any(not t["teamId"] or not t["gsTeamId"].isdigit() or not t["gsSeasonId"].isdigit() for t in teams):
-        raise ValueError("Missing GameSheet team or season")
-    return teams
 
 
 def fetch(gs, path):
@@ -79,16 +70,22 @@ def player_lines(teams, players, phase, role):
             if tid not in teams or (tid, pid) in seen or club["title"] != teams[tid]["name"]:
                 raise ValueError(f"unexpected club or duplicate player at {tid}")
             seen.add((tid, pid))
-            yield {**teams[tid], "year": SEASON, "playerId": pid, "type": PHASES[phase],
+            yield {**teams[tid], "year": teams[tid].get("year", SEASON), "playerId": pid, "type": PHASES[phase],
                    "role": role, "stats": stats, "jersey": club.get("jersey"),
                    "positions": club.get("positions"), "teamLogo": club.get("logo"),
                    **{k: player.get(k) for k in ("firstName", "lastName", "height", "weight",
                                                 "birthdate", "hometown", "photoUrl")}}
 
 
-def collect_phase(gs, teams, sid, phase):
+def collect_phase(gs, teams, sid, phase, divisions=None):
     # The two endpoints silently ignore each other's filter parameter.
-    totals = team_totals(fetch(gs, f"/api/standings/{sid}?type={phase}"), teams, phase)
+    if divisions is None:
+        divisions = fetch(gs, f"/api/standings/{sid}?type={phase}")
+    if phase == "playoff" and not any(d["standings"] for d in divisions):
+        # Some seasons have no playoff division yet. Require empty player tables too.
+        totals = {tid: {"GP": 0, "GF": 0} for tid in teams}
+    else:
+        totals = team_totals(divisions, teams, phase)
     grouped = defaultdict(list)
     for role in ("players", "goalies"):
         path = f"/api/{role}/standings/{sid}?limit={LIMIT}&gameType={phase}"
@@ -130,13 +127,14 @@ def shooting_hands(page, sid):
 
 def netfront(team, competition):
     slug = team["netfrontSlug"]
-    head, records = nf.fetch_team(slug, SEASON)
+    year = team.get("year", SEASON)
+    head, records = nf.fetch_team(slug, year)
     if not head.get("name"):
         raise ValueError("missing team header")
     found = {}
     for record in records:
         # Even a 'Regular' row can be a Mann Cup record.
-        if record["competition"] != competition or record["year"] != SEASON:
+        if record["competition"] != competition or record["year"] != year:
             continue
         phase = record["phase"].lower()
         if phase not in PHASES.values() or phase in found or record["teamSlug"] != slug:
@@ -176,15 +174,17 @@ def compare(players, record, official):
     return same, different, confirmed
 
 
-def collect(gs, teams):
+def collect(gs, teams, regular=None):
     sid, = {t["gsSeasonId"] for t in teams.values()}
-    info = gs.season_info(int(sid)) or {}
-    if (str(info.get("id")) != sid or str(info.get("stats_year")) != str(SEASON)
-            or info.get("sport") != "boxla" or not info.get("isPublic") or not info.get("isPlayerStatsPublic")):
-        raise ValueError("blocked" if gs.blocked else "unconfirmed public box season")
+    if regular is None:
+        info = gs.season_info(int(sid)) or {}
+        team = next(iter(teams.values()))
+        if (str(info.get("id")) != sid or team.get("leagueId") not in box_mapping.LEAGUES
+                or not box_mapping.matches(info, team["leagueId"], team["year"])):
+            raise ValueError("unconfirmed public box season")
     lines, summary = [], []
     for phase in PHASES:
-        players, totals = collect_phase(gs, teams, sid, phase)
+        players, totals = collect_phase(gs, teams, sid, phase, regular if phase == "regular_season" else None)
         lines.extend(players)
         summary.extend(totals)
     return lines, summary
@@ -195,12 +195,14 @@ def main():
     parser.add_argument("--rosters", action="store_true", help="also read skater throwing hands")
     parser.add_argument("--alternatives", action="store_true", help="check backup sources even if GameSheet succeeds")
     parser.add_argument("--out", type=Path, help="new private directory for this run")
+    parser.add_argument("--baseline", type=Path, default=ROOT / "public/data.json",
+                        help="last publication with verified GameSheet identities")
     args = parser.parse_args()
-    by_league = defaultdict(dict)
-    for t in clubs():
-        by_league[t["leagueId"]][t["gsTeamId"]] = t
-    snapshot = json.loads((ROOT / "public/data.json").read_text())
+    snapshot = json.loads(args.baseline.read_text())
     leagues = {l["id"]: l["name"] for l in snapshot["leagues"]}
+    directory = snapshot["teams"]
+    prior = box_mapping.previous_map(snapshot["meta"])
+    through = datetime.now(timezone.utc).year
     del snapshot
     scratch = ROOT / ".scratch"
     scratch.mkdir(exist_ok=True)
@@ -214,9 +216,20 @@ def main():
     # Never reuse a stale or all-game response as a phase observation.
     with tempfile.TemporaryDirectory(dir=out) as cache:
         gs = GameSheet(cache, delay=1, refresh=True)
-        for league, teams in by_league.items():
+        mapped = []
+        for league in box_mapping.LEAGUES:
+            prior_clubs = [t for t in prior if t["leagueId"] == league]
             try:
-                current, summary = collect(gs, teams)
+                clubs, regular = box_mapping.discover(gs, fetch, league, prior_clubs, directory, through)
+            except (ValueError, TypeError, KeyError) as exc:
+                (out / "errors.txt").write_text(f"{league}: {exc}\n")
+                raise SystemExit(f"GameSheet mapping failed for {league}: {exc}") from exc
+            mapped.extend(clubs)
+            teams = {t["gsTeamId"]: t for t in clubs}
+            year = clubs[0]["year"]
+            print(f"{league}: {year} season {clubs[0]['gsSeasonId']}, {len(teams)} clubs", flush=True)
+            try:
+                current, summary = collect(gs, teams, regular)
             except (ValueError, TypeError, KeyError) as exc:
                 errors.append(f"{league}: {exc}")
                 current = []
@@ -225,7 +238,8 @@ def main():
             check_others = args.alternatives or not current
             if league == "nf-rmll-junior-a":
                 try:
-                    official = rmll.collect(SEASON)
+                    active = {r["type"] for r in summary if r["teamGP"]}
+                    official = rmll.collect(year, clubs, active)
                 except (OSError, ValueError, KeyError) as exc:
                     errors.append(f"Sportzsoft: {exc}")
             backup, hands = {}, {}
@@ -268,6 +282,11 @@ def main():
             coverage.extend(summary)
             print(f"{league}: {len(current)} GameSheet lines, {len(backup)} NetFront teams checked", flush=True)
 
+    box_mapping.validate(mapped)
+    with (out / "teams.csv").open("w") as stream:
+        writer = csv.DictWriter(stream, fieldnames=mapped[0], lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(mapped)
     for filename, rows in (("netfront", records), ("gamesheet", lines), ("sportzsoft", official)):
         with (out / f"{filename}.jsonl").open("w") as stream:
             for row in rows:

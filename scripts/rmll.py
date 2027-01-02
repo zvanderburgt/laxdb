@@ -5,6 +5,8 @@ from html import unescape
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from box_mapping import club_key
+
 URL = "https://www.sportzsoft.com/team/teamWeb.dll/GetWidgetHtml?"
 TEAMS = {"JrA Raiders": "raiders", "JrA Mounties": "j-mounties", "Jr Miners": "jr-miners",
          "Blizz": "blizz", "Jr A SWAT": "jr-a-swat"}
@@ -16,7 +18,19 @@ def cells(tr, tag):
             for cell in re.findall(fr"<{tag}\b[^>]*>(.*?)</{tag}>", tr, re.S)]
 
 
-def parse(page, year, phase):
+def resolve_team(name, clubs):
+    # The widget abbreviates established clubs. New clubs need an exact name in this league.
+    if name in TEAMS:
+        tid = "t-rmll-junior-a-" + TEAMS[name]
+        if clubs is None or any(c["teamId"] == tid for c in clubs):
+            return tid
+    matches = [c["teamId"] for c in clubs or [] if club_key(c["name"]) == club_key(name)]
+    if len(matches) != 1:
+        raise ValueError("Unresolved RMLL widget club")
+    return matches[0]
+
+
+def parse(page, year, phase, clubs=None):
     selected = re.findall(r'<option value="([^"]+)"\s+selected>([^<]+)', page, re.I)
     if phase not in dict(selected) or not any(unescape(v).strip() == str(year) for _, v in selected):
         raise ValueError("Sportzsoft returned a different year or phase")
@@ -36,7 +50,7 @@ def parse(page, year, phase):
             continue
         link = re.search(r"ViewPlayer\((\d+),", tr)
         lines.append({"leagueId": "nf-rmll-junior-a", "year": year, "type": PHASES[phase],
-                      "teamId": "t-rmll-junior-a-" + TEAMS[row.pop("Team")],
+                      "teamId": resolve_team(row.pop("Team"), clubs),
                       "role": "goalies" if headers[0] == "Goalie" else "players",
                       "name": row.pop(headers[0]), "playerId": link[1] if link else None,
                       "jersey": row.pop("No", None), "stats": {k.lower(): v for k, v in row.items()}})
@@ -45,7 +59,7 @@ def parse(page, year, phase):
     return lines
 
 
-def collect(year):
+def collect(year, clubs, active):
     def get(**params):
         with urlopen(URL + urlencode(params), timeout=25) as response:
             return response.read().decode("utf-8-sig")
@@ -57,5 +71,5 @@ def collect(year):
     season = re.search(fr'<option value="(\d+)"[^>]*>{year}(?:&nbsp;|<)', options)
     if not season:
         raise ValueError(f"No RMLL Junior A widget season for {year}")
-    return [row for phase in PHASES for row in parse(
-        get(**widget, ViewSeason=season[1], ViewStandings=phase), year, phase)]
+    return [row for phase in PHASES if PHASES[phase] in active for row in parse(
+        get(**widget, ViewSeason=season[1], ViewStandings=phase), year, phase, clubs)]

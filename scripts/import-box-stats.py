@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+import box_mapping
 import gamesheet
 import player_identity as identity
 import positions
@@ -40,7 +41,7 @@ def check_collection(teams, coverage, players, official, previous=None):
     for row in players:
         k = key(row)
         ident = (k, row["role"], row["playerId"])
-        if (ident in seen or k not in expected or row["year"] != SEASON
+        if (ident in seen or k not in expected or row["year"] != expected[k].get("year", SEASON)
                 or row["gsSeasonId"] != expected[k]["gsSeasonId"]
                 or row["gsTeamId"] != expected[k]["gsTeamId"]
                 or not row["playerId"].isdigit() or row["role"] not in ("players", "goalies")):
@@ -52,8 +53,9 @@ def check_collection(teams, coverage, players, official, previous=None):
     current = {}
     for c in coverage:
         k = key(c)
-        if (not c["teamGP"] or int(c["teamGP"]) < 0
-                or (c["type"] == "regular" and int(c["teamGP"]) < 1)
+        if (any(str(c.get(f)) != str(expected[k].get(f)) for f in ("year", "gsSeasonId", "gsTeamId"))
+                or not c["teamGP"] or int(c["teamGP"]) < 0
+                or (not int(c["teamGP"]) and (int(c["skaters"]) or int(c["goalies"])))
                 or (int(c["teamGP"]) and not (counts[k, "players"] and counts[k, "goalies"]))
                 or counts[k, "players"] != int(c["skaters"]) or counts[k, "goalies"] != int(c["goalies"])
                 or goals[k] != int(c["playerGoals"])):
@@ -62,7 +64,10 @@ def check_collection(teams, coverage, players, official, previous=None):
         if int(c["teamGoals"]) != goals[k]:
             # A legacy 'regular' row may include playoffs. Hold both phases together.
             held.add(c["teamId"])
-    if any(r["year"] != SEASON or r["leagueId"] != RMLL or key(r) not in expected for r in official):
+    if {c["leagueId"] for c in coverage if c["type"] == "regular" and int(c["teamGP"])} != {t["leagueId"] for t in teams}:
+        raise ValueError("No regular-season games for a mapped league")
+    if any(r["leagueId"] != RMLL or key(r) not in expected
+           or r["year"] != expected[key(r)].get("year", SEASON) for r in official):
         raise ValueError("Unexpected Sportzsoft competition or season")
     if {key(c) for c in coverage if c["leagueId"] == RMLL and int(c["teamGP"])} != {key(r) for r in official}:
         raise ValueError("Incomplete Sportzsoft team coverage")
@@ -74,7 +79,7 @@ def check_collection(teams, coverage, players, official, previous=None):
 
 def season_line(row, official=None):
     s = (official or row)["stats"]
-    line = dict(season=YEAR, teamId=row["teamId"], leagueId=row["leagueId"], type=row["type"],
+    line = dict(season=str(row["year"]), teamId=row["teamId"], leagueId=row["leagueId"], type=row["type"],
                 gp=int(s["gp"]), g=int(s["g"]), a=int(s["a"]), pts=int(s["pts"]),
                 pen=float(s["pim"]) if "pim" in s else None, gs=None, sh=None,
                 gb=None, to=None, ct=None, foW=None, foA=None, min=0, ga=0, sv=0, w=0, l=0)
@@ -196,7 +201,7 @@ def merge(data, teams, rows, official, held, review=None):
                 defer(r, "name_held")
             continue
         player = identity.match_import([owners[source]] if source in owners else candidates, display,
-                                       tids, dob=dob, source=source, year=YEAR)
+                                       tids, dob=dob, source=source, year=row["year"])
         if not player:
             if candidates or source in owners:
                 for r, _ in observations:
@@ -209,7 +214,7 @@ def merge(data, teams, rows, official, held, review=None):
         regular = {r["teamId"] for r, _ in observations if r["type"] == "regular"}
         for r, line in observations:
             tid = r["teamId"]
-            if tid not in regular and any(identity.season_key(s) == (YEAR, tid, r["leagueId"], "regular")
+            if tid not in regular and any(identity.season_key(s) == (line["season"], tid, r["leagueId"], "regular")
                                           for s in player["seasons"]):
                 # Legacy data sometimes filed a playoff-only appearance as regular.
                 defer(r, "phase_held")
@@ -225,10 +230,10 @@ def merge(data, teams, rows, official, held, review=None):
             if (player["id"], sk) in claimed:
                 raise ValueError(f"Two GameSheet identities claim a single player line at {sk}")
             claimed.add((player["id"], sk))
-            if YEAR == "2026" and tid == "t-ojll-kitchener-kodiaks" and tid in regular:
+            if line["season"] == "2026" and tid == "t-ojll-kitchener-kodiaks" and tid in regular:
                 # The old alias carried combined totals beside the renamed club.
                 player["seasons"][:] = [s for s in player["seasons"] if identity.season_key(s) !=
-                                        (YEAR, "t-ojll-kitchener-waterloo", "nf-ojll", "regular")]
+                                        ("2026", "t-ojll-kitchener-waterloo", "nf-ojll", "regular")]
                 if player["teamId"] == "t-ojll-kitchener-waterloo":
                     player["teamId"] = tid
             old = next((s for s in player["seasons"] if identity.season_key(s) == sk), None)
@@ -270,14 +275,20 @@ def main():
     data = json.loads(args.data.read_text())
     if data["meta"]["season"] != YEAR or (args.source / "errors.txt").exists():
         raise SystemExit("Wrong season or incomplete box collection")
-    teams = collector.clubs()
+    teams = box_mapping.validate(box_mapping.read_map(args.source / "teams.csv"))
     with (args.source / "coverage.csv").open() as stream:
         coverage = list(csv.DictReader(stream))
     rows = read_lines(args.source / "gamesheet.jsonl")
     official = read_lines(args.source / "sportzsoft.jsonl")
-    prior = json.loads(args.baseline.read_text())["meta"] if args.baseline else data["meta"]
-    previous = prior.get("boxTeamGames") if prior["season"] == YEAR else None
+    baseline = json.loads(args.baseline.read_text()) if args.baseline else data
+    prior = baseline["meta"]
+    previous = box_mapping.check_transition(prior, teams, baseline["teams"])
+    del baseline
     held, data["meta"]["boxTeamGames"] = check_collection(teams, coverage, rows, official, previous)
+    if teams != box_mapping.read_map(box_mapping.SEED):
+        data["meta"]["boxTeamMap"] = teams
+    else:
+        data["meta"].pop("boxTeamMap", None)
     review = []
     counts = merge(data, teams, rows, official, held, review)
     with (args.source / "held.csv").open("w") as stream:
@@ -288,9 +299,10 @@ def main():
         raise ValueError("Unaccounted GameSheet observations")
     print("Held for goal reconciliation:", ", ".join(sorted(held)))
     print("Box refresh:", dict(counts))
-    if not counts["accepted"]:
-        raise SystemExit("No verified box stats")
-    report("box", "staged", year=SEASON, held=sorted(held), **counts)
+    accepted = Counter(r["leagueId"] for r in rows) - Counter(r[1] for r in review)
+    if set(accepted) != box_mapping.LEAGUES.keys():
+        raise SystemExit("No verified box stats for one or more leagues")
+    report("box", "staged", years={t["leagueId"]: t["year"] for t in teams}, held=sorted(held), **counts)
     for label in ("GameSheet Stats (box, regular season and playoffs)", "RMLL Junior A statistics (Sportzsoft)"):
         if label not in data["meta"]["sources"]:
             data["meta"]["sources"].append(label)

@@ -439,10 +439,10 @@ def main():
             if not rows:
                 continue
             received += len(rows)
-            # Active-year totals require phase filters, including when called standalone.
+            # Box leagues can roll forward before the site-wide season. Keep unfiltered imports historical.
             year = season_year(season)
             updates, logos, new_rows = enrich_rows(
-                rows, data, stats, year, args.with_seasons and year != SEASON
+                rows, data, stats, year, args.with_seasons and year is not None and year < SEASON
             )
             if args.no_photos:
                 for fields in updates.values():

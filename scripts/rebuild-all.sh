@@ -49,7 +49,7 @@ python3 scripts/fetch-netfront-bio.py "${refresh[@]}"
   python3 scripts/import-gamesheet-season.py --apply "${refresh[@]}"
   # Current box seasons require separate regular and playoff totals.
   python3 scripts/fetch-gamesheet.py --apply "${photos[@]}" "${refresh[@]}"
-  python3 scripts/collect-box-stats.py --out .scratch/box --rosters
+  python3 scripts/collect-box-stats.py --out .scratch/box --rosters --baseline "$root/public/data.json"
   python3 scripts/import-box-stats.py --source .scratch/box --data public/data.json --baseline "$root/public/data.json"
   python3 scripts/fetch-digitalshift-api.py --apply "${refresh[@]}"
   python3 scripts/fetch-pll-profiles.py --apply "${refresh[@]}"

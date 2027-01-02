@@ -61,9 +61,9 @@ NetFront uses the sitemap and separate regular and playoff rows. Rebuilds
 retain legacy club metadata and archived box lines that lack modern IDs.
 Use `python3 scripts/fetch-netfront-bio.py --box-sample 3` with a populated
 NetFront cache to sample up to three box-only players per competition.
-The [box refresh](gamesheet-sources.md) uses a season-specific GameSheet team map,
-separate game types and official RMLL Junior A totals. Refresh the map and
-verify the Sportzsoft widget when changing the target year. Saved GameSheet
+The [box refresh](gamesheet-sources.md) discovers the active GameSheet season
+and team IDs for each league automatically. It separates game types and
+uses the matching Sportzsoft season for RMLL Junior A. Saved GameSheet
 pages are partial exports and excluded from the rebuild. Digitalshift caches retain competition, division
 and team IDs, including tournament context. The position pass also accepts
 legacy caches until the next refresh.
