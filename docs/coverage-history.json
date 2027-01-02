@@ -705,5 +705,136 @@
     "no_bio": 0
    }
   }
+ },
+ {
+  "date": "2027-01-02",
+  "players": 49401,
+  "leagues": {
+   "ncaa-d1": {
+    "players": 12819,
+    "core": 56.5,
+    "no_bio": 673
+   },
+   "mcla": {
+    "players": 8043,
+    "core": 17.5,
+    "no_bio": 7782
+   },
+   "nf-nll": {
+    "players": 674,
+    "core": 12.7,
+    "no_bio": 519
+   },
+   "nf-msl": {
+    "players": 318,
+    "core": 19.1,
+    "no_bio": 233
+   },
+   "nf-wla": {
+    "players": 757,
+    "core": 6.9,
+    "no_bio": 629
+   },
+   "nf-osl": {
+    "players": 514,
+    "core": 5.2,
+    "no_bio": 457
+   },
+   "nf-wcsla": {
+    "players": 729,
+    "core": 2.5,
+    "no_bio": 677
+   },
+   "nf-rmll-senior-b": {
+    "players": 701,
+    "core": 4.1,
+    "no_bio": 628
+   },
+   "nf-bcjall": {
+    "players": 1208,
+    "core": 3.3,
+    "no_bio": 1116
+   },
+   "nf-ojll": {
+    "players": 597,
+    "core": 52.5,
+    "no_bio": 215
+   },
+   "nf-rmll-junior-a": {
+    "players": 542,
+    "core": 5.5,
+    "no_bio": 488
+   },
+   "nf-ojbll": {
+    "players": 1260,
+    "core": 51.9,
+    "no_bio": 305
+   },
+   "nf-pnwjll": {
+    "players": 655,
+    "core": 0.4,
+    "no_bio": 647
+   },
+   "nf-tojll": {
+    "players": 519,
+    "core": 1.2,
+    "no_bio": 502
+   },
+   "nf-wcjll": {
+    "players": 1081,
+    "core": 0.6,
+    "no_bio": 1062
+   },
+   "nf-rmll-junior-b-tier-1": {
+    "players": 1551,
+    "core": 0.8,
+    "no_bio": 1516
+   },
+   "nf-rmll-junior-b-tier-2": {
+    "players": 2651,
+    "core": 0.3,
+    "no_bio": 2630
+   },
+   "nf-ojcll": {
+    "players": 851,
+    "core": 26.6,
+    "no_bio": 489
+   },
+   "pll": {
+    "players": 417,
+    "core": 97.9,
+    "no_bio": 0
+   },
+   "ncaa-d2": {
+    "players": 10538,
+    "core": 34.8,
+    "no_bio": 604
+   },
+   "nf-bcjbt1": {
+    "players": 834,
+    "core": 0.3,
+    "no_bio": 829
+   },
+   "nf-rmll-senior-c": {
+    "players": 932,
+    "core": 0.2,
+    "no_bio": 928
+   },
+   "nf-all": {
+    "players": 656,
+    "core": 7.6,
+    "no_bio": 554
+   },
+   "nf-rmll-junior-b-tier-3": {
+    "players": 387,
+    "core": 0.0,
+    "no_bio": 387
+   },
+   "ncaa-d3": {
+    "players": 167,
+    "core": 66.4,
+    "no_bio": 0
+   }
+  }
  }
 ]

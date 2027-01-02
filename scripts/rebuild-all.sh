@@ -43,6 +43,7 @@ python3 scripts/fetch-netfront-bio.py "${refresh[@]}"
   python3 scripts/fetch-gamesheet.py --apply "${refresh[@]}"
   python3 scripts/import-gs-pages.py --apply
   python3 scripts/fetch-digitalshift-api.py --apply "${refresh[@]}"
+  python3 scripts/fetch-pll-profiles.py --apply "${refresh[@]}"
   python3 scripts/fetch-wikipedia-hands.py --apply
   python3 scripts/repair-data.py
   python3 scripts/fetch-franchises.py --apply

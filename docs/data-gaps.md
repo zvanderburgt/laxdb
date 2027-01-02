@@ -348,6 +348,32 @@ every skater.
 
 ---
 
+## PLL player bios — SHIPPED 2027-01-02
+
+**Shipped:** `scripts/fetch-pll-profiles.py` (report / `--apply` / `--refresh`), wired into
+`scripts/rebuild-all.sh` after the Digitalshift pass.
+
+The stats API carries no bio, and the main site 403s, but `stats.premierlacrosseleague.com/players/<slug>`
+answers 200 to plain `urllib` and embeds the hydrated profile in its Next.js flight payload:
+`dob`, `handedness`, `height`, `weight`, `highSchool`, `hometown`, `college`, `officialId`.
+One GET per player; 451 pages in ~35 s at 6 workers, cached per slug.
+
+| over the 451 players with a PLL identity | before | after |
+| --- | --- | --- |
+| birth date | 38 | **421** |
+| handedness (`hand`) | 38 | **364** |
+| high school | 289 | **449** |
+| height | 287 | **449** |
+| weight | 177 | **450** |
+| hometown | 291 | **451** |
+
+- `hand` stores `L`/`R` only — the 59 two-handed `R/L` players are counted and left blank.
+- Our dedupe can suffix a slug (`matt-wright-2`): the pass retries the bare slug and accepts a page
+  only when its `officialId` equals the player's `p-pll-<id>` (10 players resolved that way).
+- Dataset totals after the pass: 2,114 players with a hand (1,788) and 2,205 with a birth date (1,822).
+
+---
+
 ## Rules for every pass
 
 - Measure before and after: `python3 scripts/coverage.py --save`, then diff

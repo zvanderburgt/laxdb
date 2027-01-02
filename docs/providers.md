@@ -9,7 +9,7 @@ Run `python3 scripts/coverage.py` for the live numbers; this file is the map.
 | --- | --- | --- | --- |
 | School athletics sites (Sidearm), 72 D1 programs | NCAA D1 | season stats (every season page, not just the current roster), rosters, hometown, height, weight, class year, headshots, staff, logos | no date of birth; headshots on 44% of players because most schools only publish a photo for the current roster; a handful of schools publish none at all |
 | mcla.us | 172 club teams | rosters, season stats, conference standings, team logos | no bios at all: no photo, hometown, height, weight, class |
-| stats.premierlacrosseleague.com | PLL | season stats, games with scores/venues, headshots (100%) | no date of birth or hometown |
+| stats.premierlacrosseleague.com | PLL | season stats, games with scores/venues, headshots (100%), and the **stats player page** `/players/<slug>` — birth date, handedness, high school, height, weight, hometown (`scripts/fetch-pll-profiles.py`) | no college field in our schema; two-handed `R/L` players store no single throwing hand (59); 30 pages carry no birth date |
 | stats.netfrontsports.com | 16 Canadian box leagues | season + career stats per player, team pages | stats only: no bios, no photos, no club logos |
 | **netfrontsports.com** | the same 16 box leagues (NetFront moved here) | one page per **season + phase**, listed in its `<select name="season">` | the URL the league page links is the *Playoffs* split and parses to zero skaters — walk every `Regular` option |
 | **gamesheetstats.com** | the same box leagues, plus OJLL/OJCL/OSL/MSL/WCSLA | **date of birth, hometown, height, weight, jersey, player photos, club logos**, 20 seasons deep | coverage of a club depends on the league uploading bios; photos exist for a minority of players |
@@ -81,11 +81,36 @@ python3 scripts/import-netfront-db.py --apply  # merge into data.json (dry run w
   and Minto Cup, which the same clubs already carry under a league of their own —
   attaching them needs a tournament model, not another league row.
 
+## PLL player pages (stats.premierlacrosseleague.com)
+
+The stats API (`/api/v4/players/season-stats`) carries no bio. The rendered player page
+`/players/<slug>` answers 200 to a plain `urllib` request — no browser, no ticket — and embeds the
+profile the app hydrates from (`initialData` in the Next.js flight payload): `dob`, `handedness`,
+`height`, `weight`, `highSchool`, `hometown`, `college`, `collegeYear`, `country`, `officialId`.
+
+```bash
+python3 scripts/fetch-pll-profiles.py            # report
+python3 scripts/fetch-pll-profiles.py --apply    # fill empty fields in data.json
+python3 scripts/fetch-pll-profiles.py --refresh  # ignore scripts/.cache/pll-profiles
+```
+
+- Parsed pages are cached per slug (`scripts/.cache/pll-profiles/<slug>.json`, `.miss` for a 404),
+  so a re-run is a stat per player and the full pass is 451 pages in ~35 s at 6 workers.
+- A player's slug can carry our dedupe suffix (`matt-wright-2`); the script retries the suffix-free
+  slug, and accepts a page only when its `officialId` equals the player's `p-pll-<id>`.
+- `hand` is `L`/`R` only, so the two-handed `R/L` value is counted and left blank (59 players).
+- The main site is a dead end from Python: `premierlacrosseleague.com/players/<slug>` 404s and
+  `/api/players/<slug>` 403s — the same bio is already in the `stats.` host's HTML.
+
+Measured 2027-01-02 over the 451 players with a PLL identity: dob 38 → 421, hand 38 → 364,
+high school 289 → 449, height 287 → 449, weight 177 → 450, hometown 291 → 451.
+
 ## Run order
 
 ```bash
 python3 scripts/fetch-gamesheet.py --discover    # refresh the league map (cached)
 python3 scripts/fetch-gamesheet.py --apply       # fill fields + download assets
+python3 scripts/fetch-pll-profiles.py --apply    # PLL bios from the stats player page
 python3 scripts/coverage.py                      # what is still missing, by league
 ```
 
