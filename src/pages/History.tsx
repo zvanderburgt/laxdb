@@ -471,7 +471,7 @@ export default function History() {
             <div>
               <h3 className="card-title">National champions</h3>
               <p className="muted small">
-                Most recent {champions.length} seasons · 2020 had no champion (season cancelled)
+                Most recent {champions.length} seasons · 1990 title vacated · 2020 season cancelled
               </p>
             </div>
           </div>

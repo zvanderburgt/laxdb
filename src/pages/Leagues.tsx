@@ -355,6 +355,7 @@ function PollCard({ league }: { league: League }) {
           <h3 className="card-title">Rankings</h3>
           <p className="muted small">
             {current.source}
+            {current.stale ? " · update unavailable, showing previous poll" : ""}
             {current.fetched ? ` · retrieved ${current.fetched}` : ""}
           </p>
         </div>

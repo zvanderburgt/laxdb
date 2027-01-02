@@ -31,6 +31,7 @@ export interface PollRow {
 }
 
 export interface Poll {
+  stale?: boolean;
   key: string;
   source: string;
   fetched: string;
@@ -150,8 +151,8 @@ export interface GameRow {
   ct: number;
   sv: number | null;
   ga: number | null;
-  foW: number;
-  foA: number;
+  foW: number | null;
+  foA: number | null;
 }
 
 export interface Award {
@@ -187,6 +188,7 @@ export interface Player {
   heightIn: number;
   weightLb: number;
   dob: string;
+  hometown?: string;
   birthplace: { city: string; state: string; country: string };
   classYear: number | null;
   gradYear: number;

@@ -130,7 +130,7 @@ function Profile({ player }: { player: Player }) {
   // person in them; say so rather than letting it read as a failed import
   const hasBio = Boolean(
     player.dob || player.heightIn || player.weightLb || player.photo ||
-    player.highSchool || player.classYear || (player.birthplace || {}).city,
+    player.highSchool || player.classYear || player.hometown || (player.birthplace || {}).city,
   );
   const cur = currentSeason(player);
   const career = careerTotals(player);
@@ -376,7 +376,7 @@ function Profile({ player }: { player: Player }) {
             options={[
               { value: "overview", label: "Overview" },
               { value: "stats", label: "Stats" },
-              ...(player.leagueId === "ncaa-d1" ? [{ value: "gamelog" as Tab, label: "Game log" }] : []),
+              ...(["ncaa-d1", "mcla"].includes(player.leagueId) ? [{ value: "gamelog" as Tab, label: "Game log" }] : []),
               ...(player.awards.length || player.draft || player.rankings.length ||
               allAmericansFor(player).length ||
               tewaaratonFor(player).length
@@ -399,8 +399,8 @@ function Profile({ player }: { player: Player }) {
             {tab === "stats" && <StatsTab player={player} />}
             {tab === "gamelog" && (
               <>
-                <Highs player={player} />
-                <Splits player={player} />
+                {player.leagueId === "ncaa-d1" && <Highs player={player} />}
+                {player.leagueId === "ncaa-d1" && <Splits player={player} />}
                 <GameLog player={player} />
               </>
             )}
@@ -420,7 +420,9 @@ function Profile({ player }: { player: Player }) {
                 </div>
               ) : null}
               {ageOf(player.dob) ? <div><dt>Age</dt><dd>{ageOf(player.dob)}</dd></div> : null}
-              {player.birthplace.city ? (
+              {player.hometown ? (
+                <div><dt>Hometown</dt><dd>{player.hometown}</dd></div>
+              ) : player.birthplace.city ? (
                 <div>
                   <dt>Hometown</dt>
                   <dd data-cms="player.birthplace.city" data-cms-id={player.id} data-cms-value={player.birthplace.city}>
@@ -1319,14 +1321,14 @@ function GameLog({ player }: { player: Player }) {
       <Card>
         <div className="eyebrow">Game log</div>
         <p className="muted">
-          No box scores on record for this player. Game logs come from each game&apos;s official box
-          score, which this program&apos;s site does not publish.
+          No individual box scores are available for this player yet.
         </p>
       </Card>
     );
   }
 
   const games = [...loaded].sort((a, b) => b.date.localeCompare(a.date));
+  const partial = player.leagueId === "mcla";
   const summary = gameSummary([...loaded]);
   const pts = (g: { g: number; a: number }) => g.g + g.a;
   const score = (g: { g: number; a: number; sv: number | null; ga: number | null }) =>
@@ -1345,6 +1347,7 @@ function GameLog({ player }: { player: Player }) {
         <div>
           <h3 className="card-title">Game log</h3>
           <p className="muted small">
+            {partial && "Partial coverage · "}
             {games.length} games · {wins}–{losses}
             {!isGoal && totalPts ? ` · ${totalPts} points` : ""}
             {best ? ` · best: ${isGoal ? `${best.sv ?? 0} saves` : `${pts(best)} pts`} vs ${best.opponent}` : ""}
@@ -1374,57 +1377,63 @@ function GameLog({ player }: { player: Player }) {
           </button>
         </div>
       </div>
-      <div className="game-form">
-        <div className="stat-group-grid">
-          {isGoal ? (
-            <>
-              <Stat
-                label="Last 5 save %"
-                value={
-                  summary.last5.shots
-                    ? (summary.last5.sv / summary.last5.shots).toFixed(3).replace(/^0/, "")
-                    : "—"
-                }
-                sub={`${summary.last5.gp} games`}
-                tone="accent"
-              />
-              <Stat
-                label="Single-game high"
-                value={`${summary.highs.sv} saves`}
-                sub={`${summary.last5.ga.toFixed(1)} GA/game`}
-              />
-            </>
-          ) : (
-            <>
-              <Stat
-                label="Last 5 PTS/G"
-                value={summary.last5.pts.toFixed(2)}
-                sub={`${summary.last5.g.toFixed(1)}G · ${summary.last5.a.toFixed(1)}A`}
-                tone="accent"
-              />
-              <Stat
-                label="Best game"
-                value={`${summary.best?.pts ?? 0} pts`}
-                sub={
-                  summary.best
-                    ? `${summary.best.g}G · ${summary.best.a}A vs ${summary.best.opponent}`
-                    : "no games"
-                }
-              />
-            </>
-          )}
-          <Stat label="Streak" value={`${summary.streak} ${summary.streak === 1 ? "game" : "games"}`} sub="point streak" />
-          <Stat label="Ground balls" value={`${summary.highs.gb} GB`} sub={`${summary.highs.ct} CT best`} />
+      {partial ? (
+        <p className="muted small">
+          Only games with recorded activity appear here. Season totals include all reported appearances.
+        </p>
+      ) : (
+        <div className="game-form">
+          <div className="stat-group-grid">
+            {isGoal ? (
+              <>
+                <Stat
+                  label="Last 5 save %"
+                  value={
+                    summary.last5.shots
+                      ? (summary.last5.sv / summary.last5.shots).toFixed(3).replace(/^0/, "")
+                      : "—"
+                  }
+                  sub={`${summary.last5.gp} games`}
+                  tone="accent"
+                />
+                <Stat
+                  label="Single-game high"
+                  value={`${summary.highs.sv} saves`}
+                  sub={`${summary.last5.ga.toFixed(1)} GA/game`}
+                />
+              </>
+            ) : (
+              <>
+                <Stat
+                  label="Last 5 PTS/G"
+                  value={summary.last5.pts.toFixed(2)}
+                  sub={`${summary.last5.g.toFixed(1)}G · ${summary.last5.a.toFixed(1)}A`}
+                  tone="accent"
+                />
+                <Stat
+                  label="Best game"
+                  value={`${summary.best?.pts ?? 0} pts`}
+                  sub={
+                    summary.best
+                      ? `${summary.best.g}G · ${summary.best.a}A vs ${summary.best.opponent}`
+                      : "no games"
+                  }
+                />
+              </>
+            )}
+            <Stat label="Streak" value={`${summary.streak} ${summary.streak === 1 ? "game" : "games"}`} sub="point streak" />
+            <Stat label="Ground balls" value={`${summary.highs.gb} GB`} sub={`${summary.highs.ct} CT best`} />
+          </div>
+          <div className="form-strip" aria-label="Recent results">
+            {summary.form.map((r, i) => (
+              <span key={i} className={`form-dot ${r === "W" ? "is-w" : r === "L" ? "is-l" : "is-t"}`} title={r}>
+                {r}
+              </span>
+            ))}
+            <span className="muted small form-label">last {summary.form.length}</span>
+          </div>
         </div>
-        <div className="form-strip" aria-label="Recent results">
-          {summary.form.map((r, i) => (
-            <span key={i} className={`form-dot ${r === "W" ? "is-w" : r === "L" ? "is-l" : "is-t"}`} title={r}>
-              {r}
-            </span>
-          ))}
-          <span className="muted small form-label">last {summary.form.length}</span>
-        </div>
-      </div>
+      )}
       <div className="table-scroll">
         <table className="data-table">
           <thead>
@@ -1456,7 +1465,7 @@ function GameLog({ player }: { player: Player }) {
                 <td className="num">{fmtDate(g.date)}</td>
                 <td>
                   {(() => {
-                    const opp = g.opponent ? teamByName(g.opponent) : undefined;
+                    const opp = !partial && g.opponent ? teamByName(g.opponent) : undefined;
                     return opp ? (
                       <Link to={`/team/${opp.slug}`} className="cell-link">
                         {opp.shortName}
@@ -1473,8 +1482,8 @@ function GameLog({ player }: { player: Player }) {
                 </td>
                 {isGoal ? (
                   <>
-                    <td className="r num">{g.sv ?? 0}</td>
-                    <td className="r num">{g.ga ?? 0}</td>
+                    <td className="r num">{g.sv ?? "—"}</td>
+                    <td className="r num">{g.ga ?? "—"}</td>
                     <td className="r num">
                       {(g.sv ?? 0) + (g.ga ?? 0)
                         ? (((g.sv ?? 0) / ((g.sv ?? 0) + (g.ga ?? 0)))).toFixed(3).replace(/^0/, "")
@@ -1488,7 +1497,7 @@ function GameLog({ player }: { player: Player }) {
                     <td className="r num strong">{pts(g)}</td>
                     <td className="r num">{g.gb}</td>
                     <td className="r num">{g.ct}</td>
-                    {player.position === "FO" ? <td className="r num">{g.foW}–{g.foA}</td> : null}
+                    {player.position === "FO" ? <td className="r num">{g.foA == null ? "—" : `${g.foW}–${g.foA}`}</td> : null}
                   </>
                 )}
               </tr>
