@@ -1,0 +1,72 @@
+leagueId,gsSeasonId,gsTeamId,name,teamId,netfrontSlug
+nf-ojll,14861,508972,Brampton Excelsiors,t-brampton-excelsiors-junior-a,brampton-excelsiors-junior-a
+nf-ojll,14861,508969,Burlington Blaze,t-ojll-burlington-blaze,ojll-burlington-blaze
+nf-ojll,14861,509543,Elora Hawks,t-ojbll-elora-hawks,
+nf-ojll,14861,508973,Kitchener Kodiaks,t-ojll-kitchener-kodiaks,ojll-kitchener-kodiaks
+nf-ojll,14861,508964,Mimico Mountaineers,t-ojll-mimico-mountaineers,ojll-mimico-mountaineers
+nf-ojll,14861,508971,Oakville Buzz,t-ojll-oakville-buzz,ojll-oakville-buzz
+nf-ojll,14861,508968,Orangeville Northmen,t-ojll-orangeville-northmen,ojll-orangeville-northmen
+nf-ojll,14861,508966,Peterborough Lakers,t-ojll-peterborough-lakers,ojll-peterborough-lakers
+nf-ojll,14861,508970,Six Nations Arrows,t-ojll-six-nations-arrows,ojll-six-nations-arrows
+nf-ojll,14861,508974,St. Catharines Athletics,t-ojll-st-catharines-athletics,ojll-st-catharines-athletics
+nf-ojll,14861,508965,Toronto Beaches,t-ojll-toronto-beaches,ojll-toronto-beaches
+nf-ojll,14861,508967,Whitby Warriors,t-ojll-whitby-warriors,ojll-whitby-warriors
+nf-ojbll,14049,484140,Akwesasne Thunder,t-ojbll-akwesasne-thunder,ojbll-akwesasne-thunder
+nf-ojbll,14049,484144,Barrie Bombers,t-ojbll-barrie-bombers,ojbll-barrie-bombers
+nf-ojbll,14049,484132,Brampton Excelsiors,t-ojbll-brampton-excelsiors,ojbll-brampton-excelsiors
+nf-ojbll,14049,484120,Cambridge Highlanders,t-ojbll-cambridge-highlanders,ojbll-cambridge-highlanders
+nf-ojbll,14049,484141,Gloucester Griffins,t-ojbll-gloucester-griffins,ojbll-gloucester-griffins
+nf-ojbll,14049,484136,Green Gaels,t-ojbll-green-gaels,ojbll-green-gaels
+nf-ojbll,14049,484122,Guelph Regals,t-ojbll-guelph-regals,ojbll-guelph-regals
+nf-ojbll,14049,484133,Halton Hills Bulldogs,t-ojbll-halton-hills-bulldogs,ojbll-halton-hills-bulldogs
+nf-ojbll,14049,484123,Hamilton Bengals,t-ojbll-hamilton-bengals,ojbll-hamilton-bengals
+nf-ojbll,14049,484139,Ironheads,t-ojbll-ironheads,ojbll-ironheads
+nf-ojbll,14049,484142,Kahnawake Hunters,t-ojbll-kahnawake-hunters,ojbll-kahnawake-hunters
+nf-ojbll,14049,484124,London Blue Devils,t-ojbll-london-blue-devils,ojbll-london-blue-devils
+nf-ojbll,14049,484134,Mimico Mountaineers,t-ojbll-mountaineers,ojbll-mountaineers
+nf-ojbll,14049,484143,Nepean Knights,t-ojbll-nepean-knights,ojbll-nepean-knights
+nf-ojbll,14049,484137,Newmarket Redbirds,t-ojbll-newmarket-redbirds,ojbll-newmarket-redbirds
+nf-ojbll,14049,484135,Orangeville Northmen,t-ojbll-orangeville-northmen,ojbll-orangeville-northmen
+nf-ojbll,14049,484138,Orillia Kings,t-ojbll-orillia-kings,ojbll-orillia-kings
+nf-ojbll,14049,484125,Owen Sound North Stars,t-ojbll-owen-sound-north-stars,ojbll-owen-sound-north-stars
+nf-ojbll,14049,484126,Point Edward Pacers,t-ojbll-point-edward-pacers,ojbll-point-edward-pacers
+nf-ojbll,14049,484127,Six Nations Rebels,t-ojbll-six-nations-rebels,ojbll-six-nations-rebels
+nf-ojbll,14049,484128,St. Catharines Athletics,t-ojbll-st-catharines-athletics,ojbll-st-catharines-athletics
+nf-ojbll,14049,484129,Wallaceburg Red Devils,t-ojbll-wallaceburg-red-devils,ojbll-wallaceburg-red-devils
+nf-ojbll,14049,484130,Welland Raiders,t-ojbll-welland-raiders,
+nf-ojbll,14049,484131,Windsor Clippers,t-ojbll-windsor-clippers,ojbll-windsor-clippers
+nf-ojcll,14917,512128,Akwesasne Lightning,t-ojcll-akwesasne-lightning,ojcll-akwesasne-lightning
+nf-ojcll,14917,512127,Burlington Warriors,t-ojcll-burlington-warriors,ojcll-burlington-warriors
+nf-ojcll,14917,512119,Clarington Shamrox,t-ojcll-clarington-shamrox,ojcll-clarington-shamrox
+nf-ojcll,14917,512122,Cornwall Celtics,t-ojcll-cornwall-celtics,ojcll-cornwall-celtics
+nf-ojcll,14917,512116,Fergus Thistles,t-ojcll-fergus-thistles,ojcll-fergus-thistles
+nf-ojcll,14917,512130,Gloucester Griffins,t-ojcll-gloucester-griffins,ojcll-gloucester-griffins
+nf-ojcll,14917,512124,Halton Hills Bulldogs,t-ojcll-halton-hills-bulldogs,ojcll-halton-hills-bulldogs
+nf-ojcll,14917,512123,Huntsville Hawks,t-ojcll-huntsville-hawks,ojcll-huntsville-hawks
+nf-ojcll,14917,512129,Kahnawake Hunters,t-ojcll-kahnawake-hunters,ojcll-kahnawake-hunters
+nf-ojcll,14917,512117,Nepean Knights,t-ojcll-nepean-knights,ojcll-nepean-knights
+nf-ojcll,14917,512118,North Shore Kodiaks,t-ojcll-north-shore-kodiaks,ojcll-north-shore-kodiaks
+nf-ojcll,14917,512125,Orangeville Northmen,t-ojcll-orangeville-northmen,ojcll-orangeville-northmen
+nf-ojcll,14917,512121,Peterborough Lakers,t-ojcll-peterborough-lakers,ojcll-peterborough-lakers
+nf-ojcll,14917,512126,Six Nations Stealth,t-ojcll-six-nations-stealth,ojcll-six-nations-stealth
+nf-ojcll,14917,512131,West Grey Rampage,t-ojcll-west-grey-rampage,ojcll-west-grey-rampage
+nf-ojcll,14917,512120,Whitby Warriors,t-ojcll-whitby-warriors,ojcll-whitby-warriors
+nf-msl,14397,493666,Brampton Excelsiors,t-msl-brampton-excelsiors,msl-brampton-excelsiors
+nf-msl,14397,493662,Brooklin L.C.,t-msl-brooklin-l-c,msl-brooklin-l-c
+nf-msl,14397,493663,Cobourg Kodiaks,t-msl-cobourg-kodiaks,msl-cobourg-kodiaks
+nf-msl,14397,493668,Oakville Rock,t-msl-oakville-rock,msl-oakville-rock
+nf-msl,14397,493667,Owen Sound North Stars,t-msl-owen-sound-north-stars,msl-owen-sound-north-stars
+nf-msl,14397,493664,Peterborough Lakers,t-msl-peterborough-lakers,msl-peterborough-lakers
+nf-msl,14397,493665,Six Nations Chiefs,t-msl-six-nations-chiefs,msl-six-nations-chiefs
+nf-osl,14413,494229,Belleville Kodiaks,t-osl-belleville-kodiaks,
+nf-osl,14413,494223,Brooklin Merchants,t-osl-brooklin-merchants,osl-brooklin-merchants
+nf-osl,14413,494226,Collingwood Cruise,t-osl-collingwood-cruise,
+nf-osl,14413,494227,Ennismore James Gang,t-osl-ennismore-james-gang,osl-ennismore-james-gang
+nf-osl,14413,494228,Hamilton Bengals,t-osl-hamilton-bengals,osl-hamilton-bengals
+nf-osl,14413,494225,Owen Sound NorthStars,t-osl-owen-sound-north-stars,osl-owen-sound-north-stars
+nf-osl,14413,494224,Six Nations Rivermen,t-osl-six-nations-rivermen,osl-six-nations-rivermen
+nf-rmll-junior-a,15013,516878,Jr. A Blizzard,t-rmll-junior-a-blizz,rmll-junior-a-blizz
+nf-rmll-junior-a,15013,516874,Jr. A Miners,t-rmll-junior-a-jr-miners,rmll-junior-a-jr-miners
+nf-rmll-junior-a,15013,516875,Jr. A Mountaineers,t-rmll-junior-a-j-mounties,rmll-junior-a-j-mounties
+nf-rmll-junior-a,15013,516876,Jr. A Raiders,t-rmll-junior-a-raiders,rmll-junior-a-raiders
+nf-rmll-junior-a,15013,516877,Jr. A SWAT,t-rmll-junior-a-jr-a-swat,rmll-junior-a-jr-a-swat

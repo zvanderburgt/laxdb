@@ -23,7 +23,7 @@ echo "Staged rebuild at $stage"
 mkdir -p "$stage/scripts" "$stage/.scratch" "$stage/data"
 cp scripts/*.py "$stage/scripts/"
 cp -R public "$stage/"
-cp -R data/gs-* "$stage/data/"
+cp -R data/gs-* data/gamesheet-teams-*.csv "$stage/data/"
 ln -s "$root/scripts/.cache" "$stage/scripts/.cache"
 if [[ -d scripts/.pylibs ]]; then ln -s "$root/scripts/.pylibs" "$stage/scripts/.pylibs"; fi
 (
@@ -47,8 +47,10 @@ python3 scripts/fetch-netfront-bio.py "${refresh[@]}"
   python3 scripts/fetch-d1-rosters.py --apply "${photos[@]}" "${refresh[@]}"
   python3 scripts/fetch-d1-rosters.py --apply "${photos[@]}" --extra-only --season "$season" "${refresh[@]}"
   python3 scripts/import-gamesheet-season.py --apply "${refresh[@]}"
-  python3 scripts/fetch-gamesheet.py --apply "${photos[@]}" "${refresh[@]}"
-  python3 scripts/import-gs-pages.py --apply
+  # Current box seasons require separate regular and playoff totals.
+  python3 scripts/fetch-gamesheet.py --apply --no-seasons "${photos[@]}" "${refresh[@]}"
+  python3 scripts/collect-box-stats.py --out .scratch/box --rosters
+  python3 scripts/import-box-stats.py --source .scratch/box --data public/data.json --baseline "$root/public/data.json"
   python3 scripts/fetch-digitalshift-api.py --apply "${refresh[@]}"
   python3 scripts/fetch-pll-profiles.py --apply "${refresh[@]}"
   python3 scripts/fetch-wikipedia-hands.py --apply "${refresh[@]}"

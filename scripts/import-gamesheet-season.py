@@ -45,7 +45,7 @@ CACHE = os.path.join(ROOT, "scripts", ".cache", "gs")
 
 # our league id -> GameSheet season ids, newest last (the report prints them in order)
 SEASONS = {
-    "nf-ojll": [9708, 14861],      # 2025, 2026
+    "nf-ojll": [9708],  # historical only, import-box-stats.py owns 2026 onward
 }
 
 # GameSheet club title (as printed) -> our team id, where the two disagree. The 2025

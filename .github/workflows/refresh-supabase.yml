@@ -11,8 +11,16 @@ on:
       - public/rankings.json
       - public/rankings-history.json
       - public/franchises.json
+  schedule:
+    - cron: '17 6 * 4-9 1-6'
+    - cron: '17 6 * 4-9 0'
+    - cron: '17 6 * 1-3,10-12 0'
   workflow_dispatch:
     inputs:
+      box_refresh:
+        description: Collect fresh box stats and weekly roster details before loading
+        type: boolean
+        default: false
       dry_run:
         description: Validate the dataset without connecting to production
         type: boolean
@@ -26,8 +34,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  collect:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.box_refresh)
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      changed: ${{ steps.publish.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+      - name: Collect and validate box stats in a private staging directory
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          options=()
+          if [[ "$SCHEDULE" != '17 6 * 4-9 1-6' ]]; then options+=(--rosters); fi
+          bash scripts/refresh-box.sh --apply "${options[@]}"
+      - name: Publish only a changed, validated snapshot
+        id: publish
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- public/data.json; then
+            echo "Box stats unchanged"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh verified box lacrosse statistics' -- public/data.json
+          git -c credential.helper='!gh auth git-credential' push origin HEAD:main
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+
+  # Pushes made by GITHUB_TOKEN do not trigger another push workflow.
   refresh:
-    if: github.ref == 'refs/heads/main'
+    needs: collect
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.collect.result == 'skipped' ||
+       (needs.collect.result == 'success' && needs.collect.outputs.changed == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

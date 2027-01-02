@@ -68,8 +68,10 @@ NetFront uses the sitemap and separate regular and playoff rows. Rebuilds
 retain legacy club metadata and archived box lines that lack modern IDs.
 Use `python3 scripts/fetch-netfront-bio.py --box-sample 3` with a populated
 NetFront cache to sample up to three box-only players per competition.
-GameSheet saved pages are partial exports. Keep the HTML when regenerating
-the versioned roster JSON. Digitalshift caches retain competition, division
+The [box refresh](gamesheet-sources.md) uses a season-specific GameSheet team map,
+separate game types and official RMLL Junior A totals. Refresh the map and
+verify the Sportzsoft widget when changing the target year. Saved GameSheet
+pages are partial exports and excluded from the rebuild. Digitalshift caches retain competition, division
 and team IDs, including tournament context. The position pass also accepts
 legacy caches until the next refresh.
 
@@ -122,6 +124,10 @@ database load.
 
 The [Refresh Supabase workflow](../.github/workflows/refresh-supabase.yml) runs
 when a push to `main` changes the player, game or auxiliary snapshot files.
+It also collects box stats at 06:17 UTC daily in April through September
+and Sundays otherwise. To test a fresh collection without publishing, select
+both **box_refresh** and **dry_run** on main. To publish fresh box data manually,
+select **box_refresh** alone. Unchanged collections skip the database load.
 Netlify publishes the application independently. Check both services after
 a release. A successful Netlify deploy alone does not confirm a database load.
 
