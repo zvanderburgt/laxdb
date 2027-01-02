@@ -60,6 +60,16 @@ class ImportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             backfill.participation(PROFILE.replace("2026", "2025"))
 
+    def test_profile_cannot_fill_missing_points_with_a_zero(self):
+        zero = {"/games/one": {"date": "2026-02-06", "g": 0}}
+        with self.assertRaises(ValueError):
+            backfill.with_appearances({}, zero, backfill.participation(PROFILE), {"gp": 1, "g": 1})
+        page = PROFILE.replace("</tr>", '<b><abbr>Goals</abbr></b><span class="value">1</span></tr>')
+        with self.assertRaises(ValueError):
+            backfill.participation(page, zero)
+        self.assertEqual(list(backfill.profile_queue({"p": ("a", "id", {"gp": 1, "g": 1})},
+                                                     {}, {"p": zero})), [])
+
     def test_conflicts_retain_previous_log(self):
         for field in ("gp", "g", "a", "gb", "ct", "foW", "foA", "sv", "ga"):
             old = {"id": [{"date": "2026-01-01", "opponent": "A"}]}
@@ -77,6 +87,19 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(backfill.replace_season(result, rows), result)
         with self.assertRaises(ValueError):
             backfill.replace_season(old, {})
+
+    def test_rebuild_restores_prior_appearances_by_scoped_identity(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(backfill, "PUBLIC", Path(tmp)):
+            player = {"leagueId": "mcla", "id": "old", "sourceIdentities": ["mcla:2026:a:p"],
+                      "seasons": [{"season": "2026", "teamId": "t-mcla-a", "gp": 2}]}
+            games = [{"date": "2026-01-01"}, {"date": "2026-01-02"}]
+            (Path(tmp)/"data.json").write_text(json.dumps({"players": [player]}))
+            (Path(tmp)/"games.json").write_text(json.dumps({"old": games}))
+            rebuilt = dict(player, id="new", games=games[:1])
+            other = dict(player, id="other", sourceIdentities=["mcla:2026:b:p"])
+            backfill.retain_published([rebuilt, other])
+            self.assertEqual(rebuilt["games"], games)
+            self.assertNotIn("games", other)
 
     def test_profile_queue_requires_enough_verifiable_rows(self):
         people = {ref: ("team", ref, {"gp": 2}) for ref in ("a", "b", "c")}

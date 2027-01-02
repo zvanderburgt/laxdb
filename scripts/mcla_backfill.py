@@ -11,7 +11,7 @@ from ingest import PUBLIC, SEASON, report, write_json
 from mcla_crawl import STATE, Crawl, cache_path, check_box, inventory, participants
 
 
-def participation(page):
+def participation(page, zero=None):
     """A zero line alone cannot distinguish a bench player from an appearance."""
     section = page.partition(f">{SEASON} Statistics By Game<")[2].partition("</table>")[0]
     flags = {}
@@ -23,6 +23,11 @@ def participation(page):
         day = datetime.strptime(game[2], "%m/%d/%Y").date()
         if not flag or day.year != SEASON or game[1] in flags:
             raise ValueError("invalid participation row")
+        if zero and game[1] in zero and flag[1] == "Y":
+            fields = re.findall(r'>(Groundballs|Shots|Goals|Assists|Saves|Faceoffs Won|Faceoffs Lost)'
+                                r'</abbr></b>\s*<span class="value">(\d+)</span>', row)
+            if any(int(n) for _, n in fields):
+                raise ValueError("profile activity contradicts zero box")
         flags[game[1]] = (day.isoformat(), flag[1] == "Y")
     if not flags:
         raise ValueError("missing participation table")
@@ -65,6 +70,8 @@ def with_appearances(rows, zero, flags, season):
             combined[path] = zero[path]
         if combined[path]["date"] != flags[path][0]:
             raise ValueError("appearance date mismatch")
+    if mcla.conflicts(combined.values(), season, extended=True):
+        raise ValueError("complete participation does not reconcile with season stats")
     return combined
 
 
@@ -72,8 +79,9 @@ def profile_queue(people, active, zero):
     for ref, (_, _, season) in people.items():
         rows = active.get(ref, {})
         # A profile can add appearances only where a matching zero box row exists.
+        # Extra zero-stat appearances cannot account for missing goals, saves, etc.
         if (len(rows) < season["gp"] <= len(rows.keys() | zero.get(ref, {}).keys())
-                and not mcla.conflicts(rows.values(), season, extended=True)):
+                and not mcla.conflicts(rows.values(), dict(season, gp=len(rows)), extended=True)):
             yield "/players/" + ref
 
 
@@ -108,7 +116,7 @@ def reconcile(people, logs, active, zero, issues):
         profile = cache_path("/players/" + ref)
         if len(rows) < season["gp"] and profile.exists():
             try:
-                flags = participation(profile.read_text())
+                flags = participation(profile.read_text(), zero.get(ref))
                 rows = with_appearances(rows, zero.get(ref, {}), flags, season)
             except ValueError as exc:
                 issues.append(dict(player=pid, reason=str(exc)))

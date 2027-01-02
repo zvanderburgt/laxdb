@@ -104,7 +104,9 @@ def conflicts(lines, season, *, extended=False):
         fields.extend(["gb", "ct", "foW", "foA"])
     totals = {k: sum(row.get(k) or 0 for row in lines) for k in fields}
     totals["gp"] = len(lines)
-    return [k for k, n in totals.items() if season.get(k) is not None and n > season[k]]
+    complete = extended and totals["gp"] == season.get("gp")
+    return [k for k, n in totals.items() if season.get(k) is not None
+            and (n > season[k] or (complete and n != season[k]))]
 
 
 def enrich(players, teams, read, parse_stats, year=SEASON, include_games=True, photos=False):
