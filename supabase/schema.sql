@@ -93,7 +93,7 @@ create table if not exists public.seasons (
   "type"     text not null,
   "gp" integer, "gs" integer, "g" integer, "a" integer, "pts" integer,
   "sh" integer, "gb" integer, "to" integer, "ct" integer,
-  "foW" integer, "foA" integer, "pen" integer, "min" integer,
+  "foW" integer, "foA" integer, "pen" numeric, "min" integer,
   "ga" integer, "sv" integer, "w" integer, "l" integer,
   "gaa" numeric, "svp" numeric,
   primary key ("playerSlug", "season", "teamId", "leagueId", "type")
@@ -109,6 +109,7 @@ alter table public.teams add column if not exists "sos" numeric;
 alter table public.teams add column if not exists "history" jsonb;
 alter table public.teams add column if not exists "pollRanks" jsonb;
 alter table public.teams add column if not exists "franchise" jsonb;
+alter table public.players add column if not exists "hometown" text;
 alter table public.players add column if not exists "careerLine" jsonb;
 alter table public.leagues add column if not exists "ord" integer not null default 0;
 alter table public.players add column if not exists "ord" integer not null default 0;
@@ -163,7 +164,7 @@ select
   coalesce(sum(s."gb"), 0)::int   as "gb",
   coalesce(sum(s."to"), 0)::int   as "to",
   coalesce(sum(s."ct"), 0)::int   as "ct",
-  coalesce(sum(s."pen"), 0)::int  as "pen",
+  coalesce(sum(s."pen"), 0)::numeric  as "pen",
   coalesce(sum(s."sv"), 0)::int   as "sv",
   coalesce(sum(s."ga"), 0)::int   as "ga",
   coalesce(sum(s."min"), 0)::int  as "min",
@@ -559,9 +560,6 @@ create table if not exists public.editors (
 -- keyed entity:field, and publish promotes a draft to published in one write. Slicing that into rows
 -- would fragment a tested lifecycle to gain queries nobody asked for, so the store keeps the shape it
 -- already has and only its substrate changes — Netlify Blobs (token expiry, no backups) to Postgres.
-drop table if exists public.overrides;
-drop table if exists public.revisions;
-
 create table if not exists public.cms_store (
   "store"      text not null,                  -- cms | media
   "key"        text not null,                  -- overrides | draft | versions/v12.json | media path
